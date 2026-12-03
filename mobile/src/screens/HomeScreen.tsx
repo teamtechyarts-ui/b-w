@@ -15,6 +15,9 @@ import {SafeAreaView} from 'react-native-safe-area-context';
 import {useSafeFocusEffect} from '../hooks/useSafeFocusEffect';
 
 import AppIcon, {IconName} from '../components/AppIcon';
+import {FontAwesomeIcon} from '@fortawesome/react-native-fontawesome';
+import {faBell} from '@fortawesome/free-regular-svg-icons';
+import {faCartShopping} from '@fortawesome/free-solid-svg-icons';
 import {borderRadius, colors, shadows, spacing} from '../theme/designSystem';
 import type {AddressItem} from '../types/address';
 import type {ServiceCategory, ServiceItem} from '../types/service';
@@ -152,8 +155,8 @@ export default function HomeScreen(props: Props) {
   };
 
   const handleBookPickupPress = () => {
-    if (displayCategories.length > 0) {
-      handleCategoryPress(displayCategories[0].name);
+    if (displayCategories.length > 0 || props.services.length > 0) {
+      handleCategoryPress('All Services');
     } else if (props.cartItemCount > 0) {
       props.onOpenCart();
     }
@@ -190,7 +193,7 @@ export default function HomeScreen(props: Props) {
               }
               style={styles.iconButton}
               onPress={props.onOpenNotifications}>
-              <AppIcon name="bell" size={20} color={colors.textPrimary} />
+              <FontAwesomeIcon icon={faBell} size={19} color={colors.textPrimary} />
               {props.unreadNotificationCount && props.unreadNotificationCount > 0 ? (
                 <View style={styles.unreadBadge}>
                   <Text style={styles.unreadBadgeText}>
@@ -205,7 +208,7 @@ export default function HomeScreen(props: Props) {
               accessibilityLabel={`Cart with ${props.cartItemCount} items`}
               style={styles.iconButton}
               onPress={props.onOpenCart}>
-              <AppIcon name="cart" size={20} color={colors.textPrimary} />
+              <FontAwesomeIcon icon={faCartShopping} size={19} color={colors.textPrimary} />
               {props.cartItemCount > 0 ? (
                 <View style={styles.cartBadge}>
                   <Text style={styles.cartBadgeText}>

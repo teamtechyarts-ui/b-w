@@ -176,11 +176,13 @@ class RealtimeService {
       this.isSocketConnected = true;
       console.log('[RealtimeService] WebSocket connected successfully');
 
-      // Resubscribe active entity rooms (e.g. order rooms)
+      // Resubscribe active entity rooms and channels
       for (const channelName of this.channels.keys()) {
         if (channelName.startsWith('order:')) {
           const orderId = channelName.slice(6);
           socket.emit('subscribe:order', {orderId});
+        } else {
+          socket.emit('subscribe:channel', {channel: channelName});
         }
       }
 
@@ -280,18 +282,22 @@ class RealtimeService {
       return;
     }
 
+    const rawNotif = raw.notification || (eventType === 'NOTIFICATION_CREATED' || eventType === 'notification.created' || raw.eventType === 'NOTIFICATION_CREATED' || raw.eventType === 'notification.created' ? raw : undefined);
+    const resolvedProfileId = raw.profileId || raw.profile_id || (rawNotif && rawNotif.profile_id);
+    const resolvedOrderId = raw.orderId || raw.order_id || (raw.order && raw.order.id) || (raw.data && (raw.data.order_id || raw.data.orderId));
+
     const payload: RealtimeEventPayload = {
       eventId,
       eventType,
       entityId,
-      orderId: raw.orderId || raw.order_id || (raw.order && raw.order.id) || (raw.data && raw.data.order_id),
+      orderId: resolvedOrderId,
       orderNumber: raw.orderNumber || raw.order_number || (raw.order && raw.order.order_number),
       status: raw.status || raw.current_status || (raw.order && raw.order.current_status),
-      facilityId: raw.facilityId || raw.facility_id,
-      driverId: raw.driverId || raw.driver_id,
-      customerId: raw.customerId || raw.customer_id,
+      facilityId: raw.facilityId || raw.facility_id || (raw.data && raw.data.facility_id),
+      driverId: raw.driverId || raw.driver_id || (raw.data && raw.data.driver_id),
+      customerId: raw.customerId || raw.customer_id || resolvedProfileId || (raw.data && (raw.data.customer_id || raw.data.profile_id)),
       data: raw.data !== undefined ? raw.data : raw,
-      notification: raw.notification,
+      notification: rawNotif,
       timestamp: raw.timestamp || new Date().toISOString(),
       localReceivedAt: Date.now(),
     };
@@ -321,6 +327,8 @@ class RealtimeService {
         event.eventType === 'order.updated' ||
         event.eventType === 'ORDER_CREATED' ||
         event.eventType === 'ORDER_STATUS_CHANGED' ||
+        event.eventType === 'DRIVER_ARRIVED_AT_FACILITY' ||
+        event.eventType === 'DRIVER_ARRIVED' ||
         Boolean(event.orderId)
       );
     }
@@ -345,6 +353,8 @@ class RealtimeService {
         event.eventType === 'PROCESSING_STAGE_CHANGED' ||
         event.eventType === 'task.updated' ||
         event.eventType === 'dashboard.updated' ||
+        event.eventType === 'DRIVER_ARRIVED_AT_FACILITY' ||
+        event.eventType === 'DRIVER_ARRIVED' ||
         Boolean(event.facilityId)
       );
     }
@@ -354,12 +364,24 @@ class RealtimeService {
     }
 
     // 3. User-specific / Customer channel: `customer:<id>` or `driver:<id>` or `user:<id>`
+    if (channelName.startsWith('user:')) {
+      const userId = channelName.slice(5);
+      return (
+        event.customerId === userId ||
+        event.driverId === userId ||
+        event.entityId === userId ||
+        (event.data && (event.data.profileId === userId || event.data.profile_id === userId || event.data.customer_id === userId)) ||
+        (event.notification && (event.notification.profile_id === userId || event.notification.profileId === userId))
+      );
+    }
+
     if (channelName.startsWith('customer:')) {
       const customerId = channelName.slice(9);
       return (
         event.customerId === customerId ||
         event.entityId === customerId ||
-        (event.data && (event.data.customer_id === customerId || event.data.profile_id === customerId))
+        (event.data && (event.data.customer_id === customerId || event.data.profile_id === customerId || event.data.profileId === customerId)) ||
+        (event.notification && (event.notification.profile_id === customerId || event.notification.profileId === customerId))
       );
     }
 
@@ -368,7 +390,8 @@ class RealtimeService {
       return (
         event.driverId === driverId ||
         event.entityId === driverId ||
-        (event.data && (event.data.driver_id === driverId || event.data.profile_id === driverId))
+        (event.data && (event.data.driver_id === driverId || event.data.profile_id === driverId || event.data.profileId === driverId)) ||
+        (event.notification && (event.notification.profile_id === driverId || event.notification.profileId === driverId))
       );
     }
 
@@ -408,10 +431,14 @@ class RealtimeService {
       };
       this.channels.set(channelName, sub);
 
-      // If subscribing to a specific order, register on the backend socket gateway
-      if (channelName.startsWith('order:') && this.socket && this.isSocketConnected) {
-        const orderId = channelName.slice(6);
-        this.socket.emit('subscribe:order', {orderId});
+      // Register channel subscription on the backend socket gateway
+      if (this.socket && this.isSocketConnected) {
+        if (channelName.startsWith('order:')) {
+          const orderId = channelName.slice(6);
+          this.socket.emit('subscribe:order', {orderId});
+        } else {
+          this.socket.emit('subscribe:channel', {channel: channelName});
+        }
       }
     }
 
@@ -436,9 +463,13 @@ class RealtimeService {
       }
       sub.teardownTimer = setTimeout(() => {
         if (sub.refCount <= 0) {
-          if (channelName.startsWith('order:') && this.socket && this.isSocketConnected) {
-            const orderId = channelName.slice(6);
-            this.socket.emit('unsubscribe:order', {orderId});
+          if (this.socket && this.isSocketConnected) {
+            if (channelName.startsWith('order:')) {
+              const orderId = channelName.slice(6);
+              this.socket.emit('unsubscribe:order', {orderId});
+            } else {
+              this.socket.emit('unsubscribe:channel', {channel: channelName});
+            }
           }
           this.channels.delete(channelName);
         }

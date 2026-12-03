@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import IndianMobileInput from '../components/IndianMobileInput';
+import KeyboardAwareForm from '../components/KeyboardAwareForm';
 import { ActionError, FieldError } from '../components/FormError';
 import { signInStaffPin } from '../services/authApi';
 import type { AuthSessionResponse } from '../types/session';
@@ -82,7 +83,7 @@ export default function DriverLoginScreen({
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
-      <ScrollView
+      <KeyboardAwareForm
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled">
         {onBack ? (
@@ -168,7 +169,7 @@ export default function DriverLoginScreen({
             </TouchableOpacity>
           </View>
         </View>
-      </ScrollView>
+      </KeyboardAwareForm>
     </SafeAreaView>
   );
 }

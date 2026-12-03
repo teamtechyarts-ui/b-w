@@ -47,3 +47,9 @@ output/
 mobile-prototype/
 
 supabase/migrations/*.backup
+
+# Migration exports & temporary dumps (never commit exported user/auth/profile data)
+.migration-export/
+database-migration/.migration-export/
+database-migration/auth_data.sql
+database-migration/source_public_schema.sql

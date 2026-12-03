@@ -82,8 +82,7 @@ export default function FacilityPackingPanel({
     orderId,
     useCallback(() => {
       load(true);
-      onChanged();
-    }, [load, onChanged]),
+    }, [load]),
     accessToken,
     !!accessToken && !!orderId,
   );

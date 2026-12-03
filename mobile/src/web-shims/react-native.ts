@@ -44,6 +44,15 @@ export const BackHandler = RNWeb.BackHandler || {
   exitApp: () => {},
 };
 
+// Polyfill TurboModuleRegistry for web
+export const TurboModuleRegistry = {
+  get: (_name: string) => null,
+  getEnforcing: (_name: string) => null,
+};
+
+// Polyfill codegenNativeComponent for web
+export { default as codegenNativeComponent } from './codegenNativeComponent';
+
 // Polyfill Alert for web
 export const Alert = {
   alert: (

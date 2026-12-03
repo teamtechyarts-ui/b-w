@@ -24,6 +24,17 @@ export type CustomerNotification = {
 
 let currentUnreadCount = 0;
 const unreadListeners = new Set<(count: number) => void>();
+const NOTIFICATIONS_COALESCE_MS = 2500;
+const inFlightNotifications = new Map<string, Promise<CustomerNotification[]>>();
+const recentNotificationsCache = new Map<
+  string,
+  {data: CustomerNotification[]; fetchedAt: number}
+>();
+
+export function resetNotificationsCacheForTest(): void {
+  inFlightNotifications.clear();
+  recentNotificationsCache.clear();
+}
 
 export function getUnreadNotificationsCount(): number {
   return currentUnreadCount;
@@ -70,19 +81,50 @@ export async function refreshUnreadNotificationsCount(accessToken: string): Prom
   }
 }
 
-export async function getNotifications(accessToken: string): Promise<CustomerNotification[]> {
-  const result = await apiRequest<CustomerNotification[]>('/notifications', {
-    accessToken,
-  });
-  if (!Array.isArray(result)) {
-    throw new Error('Unable to load notifications.');
+export async function getNotifications(
+  accessToken: string,
+  options?: {force?: boolean},
+): Promise<CustomerNotification[]> {
+  const force = Boolean(options?.force);
+  const now = Date.now();
+
+  if (!force) {
+    const cached = recentNotificationsCache.get(accessToken);
+    if (cached && now - cached.fetchedAt < NOTIFICATIONS_COALESCE_MS) {
+      return cached.data;
+    }
+    const pending = inFlightNotifications.get(accessToken);
+    if (pending) {
+      return pending;
+    }
   }
-  const unread = result.filter(item => !item.is_read).length;
-  setUnreadNotificationsCount(unread);
-  return result;
+
+  const requestPromise = (async () => {
+    try {
+      const result = await apiRequest<CustomerNotification[]>('/notifications', {
+        accessToken,
+      });
+      if (!Array.isArray(result)) {
+        throw new Error('Unable to load notifications.');
+      }
+      const unread = result.filter(item => !item.is_read).length;
+      setUnreadNotificationsCount(unread);
+      recentNotificationsCache.set(accessToken, {
+        data: result,
+        fetchedAt: Date.now(),
+      });
+      return result;
+    } finally {
+      inFlightNotifications.delete(accessToken);
+    }
+  })();
+
+  inFlightNotifications.set(accessToken, requestPromise);
+  return requestPromise;
 }
 
 export async function markNotificationRead(accessToken: string, id: string): Promise<CustomerNotification> {
+  recentNotificationsCache.delete(accessToken);
   decrementUnreadNotificationsCount();
   return apiRequest<CustomerNotification>(`/notifications/${id}/read`, {
     method: 'POST',
@@ -91,6 +133,7 @@ export async function markNotificationRead(accessToken: string, id: string): Pro
 }
 
 export async function markAllNotificationsRead(accessToken: string): Promise<{updatedCount: number}> {
+  recentNotificationsCache.delete(accessToken);
   setUnreadNotificationsCount(0);
   return apiRequest<{updatedCount: number}>('/notifications/read-all', {
     method: 'POST',

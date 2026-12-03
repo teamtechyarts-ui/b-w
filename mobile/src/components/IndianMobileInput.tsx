@@ -27,24 +27,28 @@ export type IndianMobileInputProps = {
   testID?: string;
 } & Omit<TextInputProps, 'value' | 'onChangeText' | 'keyboardType' | 'maxLength'>;
 
-export default function IndianMobileInput({
-  value,
-  onChangeText,
-  label = 'Mobile Number',
-  required = false,
-  error,
-  helperText = 'Enter 10-digit Indian mobile number. +91 is added automatically.',
-  disabled = false,
-  accessibilityLabel = 'Mobile number',
-  containerStyle,
-  placeholder = '9876543210',
-  onBlur,
-  onFocus,
-  testID,
-  style: inputOverrideStyle,
-  ...restProps
-}: IndianMobileInputProps) {
-  const [isFocused, setIsFocused] = useState(false);
+export const IndianMobileInput = React.forwardRef<any, IndianMobileInputProps>(
+  function IndianMobileInput(
+    {
+      value,
+      onChangeText,
+      label = 'Mobile Number',
+      required = false,
+      error,
+      helperText = 'Enter 10-digit Indian mobile number. +91 is added automatically.',
+      disabled = false,
+      accessibilityLabel = 'Mobile number',
+      containerStyle,
+      placeholder = '9876543210',
+      onBlur,
+      onFocus,
+      testID,
+      style: inputOverrideStyle,
+      ...restProps
+    },
+    ref
+  ) {
+    const [isFocused, setIsFocused] = useState(false);
 
   // Normalize whatever input is given (whether E.164 or raw 10 digits)
   const localDigits = normalizeIndianMobile(value);
@@ -82,6 +86,7 @@ export default function IndianMobileInput({
 
         {/* 10-Digit Editable Input */}
         <TextInput
+          ref={ref}
           {...restProps}
           testID={testID}
           accessibilityLabel={accessibilityLabel}
@@ -120,7 +125,9 @@ export default function IndianMobileInput({
       ) : null}
     </View>
   );
-}
+});
+
+export default IndianMobileInput;
 
 const styles = StyleSheet.create({
   container: {

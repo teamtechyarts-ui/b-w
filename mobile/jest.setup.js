@@ -1,6 +1,7 @@
 /* global jest */
 // @ts-ignore
 global.IS_REACT_ACT_ENVIRONMENT = true;
+jest.setTimeout(15000);
 jest.mock('react-native-config', () => ({}));
 jest.mock('react-native-safe-area-context', () => {
   const React = require('react');
@@ -55,5 +56,22 @@ jest.mock('@react-native-firebase/messaging', () => {
     },
   };
 });
+
+jest.mock('@react-native-google-signin/google-signin', () => ({
+  statusCodes: {
+    SIGN_IN_CANCELLED: 'SIGN_IN_CANCELLED',
+    IN_PROGRESS: 'IN_PROGRESS',
+    PLAY_SERVICES_NOT_AVAILABLE: 'PLAY_SERVICES_NOT_AVAILABLE',
+  },
+  GoogleSignin: {
+    configure: jest.fn(),
+    hasPlayServices: jest.fn().mockResolvedValue(true),
+    signIn: jest.fn().mockResolvedValue({ type: 'cancelled', data: null }),
+    signOut: jest.fn().mockResolvedValue(null),
+  },
+  isSuccessResponse: (res: any) => res?.type === 'success',
+  isCancelledResponse: (res: any) => res?.type === 'cancelled',
+  isErrorWithCode: (err: any) => Boolean(err && typeof err.code === 'string'),
+}));
 
 

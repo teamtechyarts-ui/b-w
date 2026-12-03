@@ -14,6 +14,7 @@ import AppIcon from '../components/AppIcon';
 import BrandLogo from '../components/BrandLogo';
 import { ActionError, FieldError } from '../components/FormError';
 import PasswordInput from '../components/PasswordInput';
+import KeyboardAwareForm from '../components/KeyboardAwareForm';
 import {
   confirmPasswordReset,
   requestPasswordReset,
@@ -232,7 +233,7 @@ export default function ForgotPasswordScreen({
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
-      <ScrollView
+      <KeyboardAwareForm
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled">
         {step !== 'SUCCESS' && (
@@ -463,7 +464,7 @@ export default function ForgotPasswordScreen({
             </TouchableOpacity>
           </View>
         )}
-      </ScrollView>
+      </KeyboardAwareForm>
     </SafeAreaView>
   );
 }

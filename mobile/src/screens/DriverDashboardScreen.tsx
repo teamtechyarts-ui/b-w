@@ -287,7 +287,7 @@ export default function DriverDashboardScreen({
           });
         }
         // Background silent revalidation without replacing populated dashboard with spinner
-        load(false, true);
+        load(true, true);
       },
       [load],
     ),

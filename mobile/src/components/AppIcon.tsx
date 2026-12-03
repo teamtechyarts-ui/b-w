@@ -1,8 +1,12 @@
 import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
+import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
+import { faHouse, faUser, faBell } from '@fortawesome/free-regular-svg-icons';
+import { faBox, faCartShopping } from '@fortawesome/free-solid-svg-icons';
 
 export type IconName =
   | 'cart'
+  | 'shopping-cart'
   | 'search'
   | 'check'
   | 'circle-check'
@@ -122,12 +126,13 @@ const SVG_PATHS: Record<IconName, string> = {
   delete: 'M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16',
   'refresh-cw': 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15',
   'washing-machine': 'M6 3h12a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2z M6 8h12 M8 5.5h.01 M16 5.5h.01 M12 15a4 4 0 100-8 4 4 0 000 8z',
-  orders: 'M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2 M9 2h6a1 1 0 011 1v2a1 1 0 01-1 1H9a1 1 0 01-1-1V3a1 1 0 011-1z M9 11h6 M9 15h4',
+  orders: 'M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z M3.27 6.96L12 12.01l8.73-5.05 M12 22.08V12',
   delivery: 'M9 17a2 2 0 11-4 0 2 2 0 014 0zM19 17a2 2 0 11-4 0 2 2 0 014 0z M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10h10zm0 0h3.586a1 1 0 00.707-.293l2.414-2.414A1 1 0 0020 12.586V10a1 1 0 00-1-1h-6v7z',
   'driver-arrived': 'M9 17a2 2 0 11-4 0 2 2 0 014 0zM19 17a2 2 0 11-4 0 2 2 0 014 0z M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10h10zm0 0h3.586a1 1 0 00.707-.293l2.414-2.414A1 1 0 0020 12.586V10a1 1 0 00-1-1h-6v7z',
   wallet: 'M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z',
   'user-circle': 'M12 2a10 10 0 100 20 10 10 0 000-20zm0 3a3 3 0 110 6 3 3 0 010-6zm0 14.2a7.2 7.2 0 01-5.2-2.2c.03-1.73 3.47-2.67 5.2-2.67s5.17.94 5.2 2.67a7.2 7.2 0 01-5.2 2.2z',
   cart: 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z',
+  'shopping-cart': 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z',
   search: 'M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z',
   check: 'M5 13l4 4L19 7',
   close: 'M6 18L18 6M6 6l12 12',
@@ -183,6 +188,66 @@ export default function AppIcon({
   strokeWidth = 2,
   accessibilityLabel,
 }: AppIconProps) {
+  if (name === 'home' || name === 'house') {
+    return (
+      <View
+        testID={`icon-${name}`}
+        accessibilityRole="image"
+        accessibilityLabel={accessibilityLabel || name}
+        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+        <FontAwesomeIcon icon={faHouse} size={Math.round(size * 0.9)} color={color} />
+      </View>
+    );
+  }
+
+  if (name === 'orders' || name === 'box' || name === 'package' || name === 'pack') {
+    return (
+      <View
+        testID={`icon-${name}`}
+        accessibilityRole="image"
+        accessibilityLabel={accessibilityLabel || name}
+        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+        <FontAwesomeIcon icon={faBox} size={Math.round(size * 0.9)} color={color} />
+      </View>
+    );
+  }
+
+  if (name === 'cart' || name === 'shopping-cart') {
+    return (
+      <View
+        testID={`icon-${name}`}
+        accessibilityRole="image"
+        accessibilityLabel={accessibilityLabel || name}
+        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+        <FontAwesomeIcon icon={faCartShopping} size={Math.round(size * 0.9)} color={color} />
+      </View>
+    );
+  }
+
+  if (name === 'user') {
+    return (
+      <View
+        testID={`icon-${name}`}
+        accessibilityRole="image"
+        accessibilityLabel={accessibilityLabel || name}
+        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+        <FontAwesomeIcon icon={faUser} size={Math.round(size * 0.9)} color={color} />
+      </View>
+    );
+  }
+
+  if (name === 'bell' || name === 'notifications') {
+    return (
+      <View
+        testID={`icon-${name}`}
+        accessibilityRole="image"
+        accessibilityLabel={accessibilityLabel || name}
+        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+        <FontAwesomeIcon icon={faBell} size={Math.round(size * 0.9)} color={color} />
+      </View>
+    );
+  }
+
   const pathD = SVG_PATHS[name] || SVG_PATHS.info;
 
   if (Platform.OS === 'web') {
@@ -473,31 +538,96 @@ function renderNativeIcon(
       );
 
     case 'cart':
+    case 'shopping-cart': {
+      // Proper shopping cart outline matching web Lucide cart (open-top basket, forward slant, push handle, wheels)
+      const cartW = Math.round(s * 0.88);
+      const cartH = Math.round(s * 0.82);
+      const handleW = Math.round(s * 0.16);
+      const basketW = Math.round(s * 0.62);
+      const basketH = Math.round(s * 0.42);
+      const wheelSize = Math.max(3.5, Math.round(s * 0.16));
+
       return (
-        <View style={{ width: s * 0.85, height: s * 0.8, justifyContent: 'space-between' }}>
-          {/* Top handle and basket */}
-          <View style={{ flex: 1, flexDirection: 'row' }}>
-            <View style={{ width: s * 0.15, height: sw, backgroundColor: color, marginTop: s * 0.08 }} />
+        <View style={{ width: cartW, height: cartH, justifyContent: 'flex-start' }}>
+          {/* Top Section: Push Handle & Open-Top Tapered Basket */}
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', height: basketH + Math.round(s * 0.08) }}>
+            {/* Push Handle Grip */}
+            <View style={{ width: handleW, height: '100%', justifyContent: 'flex-start' }}>
+              <View
+                style={{
+                  width: handleW,
+                  height: sw,
+                  backgroundColor: color,
+                  borderRadius: sw / 2,
+                }}
+              />
+              {/* Slanted Rear Support Rod */}
+              <View
+                style={{
+                  position: 'absolute',
+                  top: sw,
+                  right: 0,
+                  width: sw,
+                  height: basketH,
+                  backgroundColor: color,
+                  transform: [{ rotate: '-8deg' }],
+                }}
+              />
+            </View>
+
+            {/* Shopping Basket (OPEN AT THE TOP, tapered trapezoid) */}
             <View
               style={{
-                flex: 1,
+                width: basketW,
+                height: basketH,
                 borderLeftWidth: sw,
                 borderBottomWidth: sw,
                 borderRightWidth: sw,
-                borderTopWidth: sw * 0.7,
+                borderTopWidth: 0,
                 borderColor: color,
-                borderBottomLeftRadius: 3,
+                borderBottomLeftRadius: 2,
                 borderBottomRightRadius: 3,
+                transform: [{ skewX: '-12deg' }],
+                marginLeft: 1,
               }}
             />
           </View>
-          {/* Wheels */}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: s * 0.12 }}>
-            <View style={{ width: s * 0.14, height: s * 0.14, borderRadius: 99, backgroundColor: color }} />
-            <View style={{ width: s * 0.14, height: s * 0.14, borderRadius: 99, backgroundColor: color }} />
+
+          {/* Bottom Chassis Rail & Wheels */}
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              paddingLeft: handleW + Math.round(basketW * 0.08),
+              gap: Math.round(basketW * 0.38),
+              marginTop: Math.max(1, Math.round(sw * 0.6)),
+            }}>
+            {/* Rear Wheel (clean circular ring) */}
+            <View
+              style={{
+                width: wheelSize,
+                height: wheelSize,
+                borderRadius: 99,
+                borderWidth: Math.max(1, Math.round(sw * 0.9)),
+                borderColor: color,
+                backgroundColor: 'transparent',
+              }}
+            />
+            {/* Front Wheel (clean circular ring) */}
+            <View
+              style={{
+                width: wheelSize,
+                height: wheelSize,
+                borderRadius: 99,
+                borderWidth: Math.max(1, Math.round(sw * 0.9)),
+                borderColor: color,
+                backgroundColor: 'transparent',
+              }}
+            />
           </View>
         </View>
       );
+    }
 
     case 'search':
       return (
@@ -1099,29 +1229,110 @@ function renderNativeIcon(
     case 'pack':
     case 'package':
     case 'box':
+    case 'orders': {
+      // Simple outlined 3D isometric package/box matching web Lucide reference
+      const boxW = Math.round(s * 0.78);
+      const boxH = Math.round(s * 0.82);
+      const halfW = Math.round(boxW / 2);
+      const topH = Math.round(boxH * 0.36);
+      const vertH = Math.round(boxH * 0.44);
+      const diamondS = Math.round(boxW * 0.64);
+
       return (
-        <View
-          style={{
-            width: s * 0.75,
-            height: s * 0.75,
-            borderWidth: sw,
-            borderColor: color,
-            borderRadius: 3,
-            alignItems: 'center',
-          }}>
-          {/* Center tape band */}
-          <View style={{ width: sw, height: '100%', backgroundColor: color }} />
+        <View style={{ width: boxW, height: boxH, alignItems: 'center', justifyContent: 'center' }}>
+          {/* Top Diamond Face (isometric top cap) */}
           <View
             style={{
               position: 'absolute',
-              top: s * 0.22,
-              width: '100%',
-              height: sw * 0.8,
-              backgroundColor: color,
-            }}
-          />
+              top: 0,
+              width: boxW,
+              height: topH,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+            <View
+              style={{
+                width: diamondS,
+                height: diamondS,
+                borderWidth: sw,
+                borderColor: color,
+                borderRadius: 1.5,
+                transform: [{ scaleY: 0.54 }, { rotate: '45deg' }],
+              }}
+            />
+          </View>
+
+          {/* Lower Section: 3 vertical edges + bottom V-lines */}
+          <View
+            style={{
+              position: 'absolute',
+              top: Math.round(topH / 2),
+              bottom: 0,
+              width: boxW,
+            }}>
+            {/* Left Vertical Wall */}
+            <View
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                height: vertH,
+                width: sw,
+                backgroundColor: color,
+              }}
+            />
+            {/* Center Vertical Fold Line */}
+            <View
+              style={{
+                position: 'absolute',
+                left: Math.round(halfW - sw / 2),
+                top: Math.round(topH * 0.48),
+                height: vertH,
+                width: sw,
+                backgroundColor: color,
+              }}
+            />
+            {/* Right Vertical Wall */}
+            <View
+              style={{
+                position: 'absolute',
+                right: 0,
+                top: 0,
+                height: vertH,
+                width: sw,
+                backgroundColor: color,
+              }}
+            />
+            {/* Bottom Left Slanted Base */}
+            <View
+              style={{
+                position: 'absolute',
+                bottom: 0,
+                left: 0,
+                width: halfW,
+                height: Math.round(topH * 0.55),
+                borderBottomWidth: sw,
+                borderColor: color,
+                transform: [{ skewY: '28deg' }],
+              }}
+            />
+            {/* Bottom Right Slanted Base */}
+            <View
+              style={{
+                position: 'absolute',
+                bottom: 0,
+                right: 0,
+                width: halfW,
+                height: Math.round(topH * 0.55),
+                borderBottomWidth: sw,
+                borderColor: color,
+                transform: [{ skewY: '-28deg' }],
+              }}
+            />
+          </View>
         </View>
       );
+    }
 
     case 'qc':
     case 'shield':
@@ -1482,32 +1693,72 @@ function renderNativeIcon(
       );
 
     case 'home':
-    case 'house':
+    case 'house': {
+      // Clean, recognizable house outline matching web Lucide reference
+      const iconSize = Math.round(s * 0.82);
+      const roofH = Math.round(iconSize * 0.44);
+      const roofW = iconSize;
+      const bodyW = Math.round(iconSize * 0.76);
+      const bodyH = Math.round(iconSize * 0.48);
+      const doorW = Math.round(iconSize * 0.26);
+      const doorH = Math.round(iconSize * 0.26);
+      const diamondSize = Math.round(roofW * 0.65);
+
       return (
-        <View style={{ width: s * 0.75, height: s * 0.75, alignItems: 'center' }}>
+        <View style={{ width: iconSize, height: iconSize, alignItems: 'center', justifyContent: 'center' }}>
+          {/* Gable Roof with clean 45-deg eaves */}
           <View
             style={{
-              width: s * 0.52,
-              height: s * 0.52,
-              borderTopWidth: sw,
+              width: roofW,
+              height: roofH,
+              overflow: 'hidden',
+              alignItems: 'center',
+              justifyContent: 'flex-start',
+            }}>
+            <View
+              style={{
+                width: diamondSize,
+                height: diamondSize,
+                borderTopWidth: sw,
+                borderLeftWidth: sw,
+                borderColor: color,
+                borderRadius: 2,
+                transform: [{ rotate: '45deg' }],
+                marginTop: Math.round(diamondSize * 0.2),
+              }}
+            />
+          </View>
+          {/* House Body with Centered Doorway */}
+          <View
+            style={{
+              width: bodyW,
+              height: bodyH,
               borderLeftWidth: sw,
+              borderRightWidth: sw,
+              borderBottomWidth: sw,
               borderColor: color,
-              transform: [{ rotate: '45deg' }],
-              marginTop: s * 0.05,
-            }}
-          />
-          <View
-            style={{
-              width: s * 0.55,
-              height: s * 0.45,
-              borderWidth: sw,
-              borderTopWidth: 0,
-              borderColor: color,
-              marginTop: -s * 0.22,
-            }}
-          />
+              borderBottomLeftRadius: 2,
+              borderBottomRightRadius: 2,
+              marginTop: -Math.max(1, Math.round(sw * 0.75)),
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+            }}>
+            <View
+              style={{
+                width: doorW,
+                height: doorH,
+                borderTopWidth: sw,
+                borderLeftWidth: sw,
+                borderRightWidth: sw,
+                borderColor: color,
+                borderTopLeftRadius: 2,
+                borderTopRightRadius: 2,
+              }}
+            />
+          </View>
         </View>
       );
+    }
 
     case 'bell':
     case 'notifications':
@@ -1831,9 +2082,6 @@ function renderNativeIcon(
 
     case 'delivery':
       return renderNativeIcon('truck', size, color, strokeWidth);
-
-    case 'orders':
-      return renderNativeIcon('clipboard-list', size, color, strokeWidth);
 
     case 'driver-arrived':
       return renderNativeIcon('truck', size, color, strokeWidth);

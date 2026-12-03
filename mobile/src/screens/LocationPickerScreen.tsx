@@ -233,6 +233,13 @@ export default function LocationPickerScreen({
       } catch (
         error: unknown
       ) {
+        if (sourceOverride === 'device_location') {
+          setSelectedLocation(prev => ({
+            ...prev,
+            coordinates: { latitude, longitude },
+            source: 'device_location',
+          }));
+        }
         const message =
           error instanceof Error
             ? error.message

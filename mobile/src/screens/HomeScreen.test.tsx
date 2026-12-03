@@ -151,3 +151,12 @@ test('renders distinct, semantically appropriate AppIcon components for category
   expect(within(view.getByTestId('category-icon-container-new-testing-category-edited')).getByTestId('icon-tag')).toBeTruthy();
 });
 
+test('BOOK A PICKUP opens All Services instead of locking to the first category', async () => {
+  const onOpenCategory = jest.fn();
+  const view = await render(<HomeScreen {...base} onOpenCategory={onOpenCategory} />);
+
+  await fireEvent.press(view.getByText('BOOK A PICKUP'));
+  expect(onOpenCategory).toHaveBeenCalledWith('All Services');
+});
+
+

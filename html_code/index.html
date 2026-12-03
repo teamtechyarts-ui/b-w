@@ -1,313 +1,1603 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#000000">
-<meta name="description" content="Bright & White laundry services, privacy policy and terms and conditions.">
-<title>Bright & White | Laundry & Care</title>
-<style>
-:root{--black:#000;--dark:#171717;--white:#fff;--off:#fafafa;--muted:#666;--border:#e5e5e5;--shadow:0 18px 50px rgba(0,0,0,.08)}
-*{margin:0;padding:0;box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:95px}
-body{font-family:Arial,Helvetica,sans-serif;color:var(--dark);background:#fff;line-height:1.7}
-a{color:inherit;text-decoration:none}button{font:inherit}
-.container{width:min(1160px,90%);margin:auto}
-header{position:sticky;top:0;z-index:100;background:rgba(255,255,255,.97);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
-.navbar{min-height:82px;display:flex;align-items:center;justify-content:space-between;gap:25px}
-.brand{display:flex;align-items:center;flex-shrink:0}
-.brand-logo{display:block;width:190px;max-width:100%;height:55px;object-fit:contain;object-position:left center}
-.nav-links{display:flex;align-items:center;gap:30px}
-.nav-links a{font-size:14px;font-weight:600;transition:color .2s}
-.nav-links a:hover{color:#666}
-.nav-cta,.button{display:inline-flex;justify-content:center;align-items:center;gap:9px;border:1px solid transparent;border-radius:8px;padding:13px 22px;font-weight:700;cursor:pointer;transition:transform .2s,background .2s}
-.nav-cta{color:#fff;background:#000}.nav-cta:hover{background:#292929;transform:translateY(-2px)}
-.menu-toggle{display:none;border:1px solid var(--border);background:#fff;color:#000;border-radius:8px;width:44px;height:44px;font-size:24px;cursor:pointer}
-.hero{position:relative;overflow:hidden;background:#000;color:#fff}
-.hero:after{content:"";position:absolute;width:500px;height:500px;border:1px solid #222;border-radius:50%;right:-170px;bottom:-280px;box-shadow:0 0 0 45px rgba(255,255,255,.025),0 0 0 90px rgba(255,255,255,.025);pointer-events:none}
-.hero-grid{min-height:600px;padding:80px 0;display:grid;grid-template-columns:1.15fr .85fr;align-items:center;gap:65px}
-.eyebrow{display:inline-flex;align-items:center;gap:10px;text-transform:uppercase;letter-spacing:2.5px;font-size:11px;font-weight:700;margin-bottom:24px}
-.eyebrow:before{content:"";width:28px;height:2px;background:#fff}
-.hero h1{font-size:clamp(43px,5.5vw,72px);line-height:1.08;letter-spacing:-2.7px;margin-bottom:25px;max-width:680px}
-.hero h1 span{color:#fff}
-.hero-description{color:#d0d0d0;font-size:17px;max-width:510px;margin-bottom:34px}
-.hero-buttons{display:flex;flex-wrap:wrap;gap:14px}
-.button-primary{color:#000;background:#fff}.button-primary:hover{background:#eaeaea;transform:translateY(-2px)}
-.button-outline{border-color:#777;color:#fff;background:transparent}.button-outline:hover{background:#222}
-.hero-art{position:relative;display:grid;place-items:center;min-height:380px}
-.laundry-circle{width:min(340px,100%);aspect-ratio:1;border-radius:50%;background:#f2f2f2;display:grid;place-items:center;box-shadow:0 30px 80px rgba(0,0,0,.3);position:relative}
-.laundry-circle:before{content:"";position:absolute;inset:20px;border:1px solid rgba(0,0,0,.18);border-radius:50%}
-.laundry-illustration{font-size:clamp(100px,13vw,160px);filter:grayscale(1);position:relative}
-.floating-note{position:absolute;right:-5px;bottom:24px;padding:16px 21px;background:#fff;color:#000;border-radius:12px;box-shadow:var(--shadow);font-weight:700;font-size:13px}
-.floating-note span{display:block;font-size:11px;font-weight:400;color:var(--muted)}
-.hero-bottom{border-top:1px solid #333;display:flex;flex-wrap:wrap;gap:18px 45px;padding:20px 0;color:#d0d0d0;font-size:13px}
-.hero-bottom span:before{content:"✓";color:#fff;margin-right:9px;font-weight:800}
-.services{padding:100px 0;background:var(--off)}
-.section-heading{text-align:center;max-width:690px;margin:0 auto 48px}
-.section-label{color:#555;font-size:11px;font-weight:800;letter-spacing:2.8px;text-transform:uppercase;margin-bottom:13px}
-.section-heading h2{color:#000;font-size:clamp(31px,4vw,45px);letter-spacing:-1.3px;line-height:1.2;margin-bottom:17px}
-.section-heading p{color:var(--muted);font-size:15px}
-.service-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
-.service-card{background:#fff;padding:29px 24px;border:1px solid var(--border);border-radius:14px;transition:transform .25s,box-shadow .25s}
-.service-card:hover{transform:translateY(-6px);box-shadow:var(--shadow)}
-.service-icon{display:grid;place-items:center;width:58px;height:58px;background:#f0f0f0;border-radius:14px;font-size:28px;margin-bottom:24px;filter:grayscale(1)}
-.service-card h3{font-size:18px;color:#000;margin-bottom:12px}
-.service-card p{color:var(--muted);font-size:13px;line-height:1.8}
-.service-note{margin-top:30px;background:#f0f0f0;padding:19px 23px;border-radius:10px;text-align:center;color:#555;font-size:13px}
-.legal{padding:100px 0;background:#fff}
-.legal-layout{display:grid;grid-template-columns:.7fr 1.3fr;align-items:start;gap:55px}
-.legal-intro{position:sticky;top:115px}
-.legal-intro h2{color:#000;font-size:clamp(32px,4vw,44px);letter-spacing:-1.3px;line-height:1.2;margin-bottom:18px}
-.legal-intro>p{color:var(--muted);font-size:14px;margin-bottom:23px}
-.legal-contact{border-top:1px solid var(--border);padding-top:22px;margin-top:26px}
-.legal-contact h3{color:#000;font-size:15px;margin-bottom:10px}
-.legal-contact p{margin-bottom:8px;overflow-wrap:anywhere;font-size:13px}
-.legal-contact a,.legal-document a{color:#111;text-decoration:underline;text-underline-offset:3px}
-.legal-documents{display:grid;gap:18px}
-.legal-document{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:#fff}
-.legal-document summary{cursor:pointer;list-style:none;padding:22px 25px;display:flex;align-items:center;justify-content:space-between;gap:15px;color:#000;font-weight:800;font-size:17px}
-.legal-document summary::-webkit-details-marker{display:none}
-.legal-document summary:after{content:"+";flex-shrink:0;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#f0f0f0;color:#000;font-size:21px}
-.legal-document[open] summary:after{content:"−"}
-.legal-content{border-top:1px solid var(--border);padding:25px}
-.legal-content h3{color:#000;font-size:16px;margin:22px 0 8px}
-.legal-content h3:first-child{margin-top:0}
-.legal-content p,.legal-content li{color:#58605b;font-size:13px;line-height:1.9}
-.legal-content p{margin-bottom:12px}.legal-content ul{padding-left:22px;margin-bottom:15px}.legal-content li{margin-bottom:6px}
-.last-updated{color:var(--muted);font-size:12px;margin-bottom:22px}
-.important-notice{border-left:3px solid #000;background:#f5f5f5;padding:14px 16px;font-size:12px;color:#555;margin-bottom:20px}
-footer{background:#000;color:#d0d0d0;padding:28px 0}
-.footer-inner{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
-.footer-inner p{font-size:12px}.footer-links{display:flex;gap:22px;flex-wrap:wrap}.footer-links a{font-size:12px}.footer-links a:hover{color:#fff}
-@media(max-width:900px){.hero-grid{grid-template-columns:1fr .8fr;gap:25px}.service-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.legal-layout{grid-template-columns:1fr;gap:35px}.legal-intro{position:static}}
-@media(max-width:650px){
-.container{width:91%}.navbar{min-height:72px}.brand-logo{width:155px;height:46px}.menu-toggle{display:block}
-.nav-links{display:none;position:absolute;top:71px;left:0;right:0;background:#fff;border-bottom:1px solid var(--border);padding:20px 5%;flex-direction:column;align-items:stretch;gap:0}
-.nav-links.open{display:flex}.nav-links a{padding:12px 0}.nav-links .nav-cta{margin-top:10px;text-align:center}
-.hero-grid{grid-template-columns:1fr;padding:65px 0 35px;gap:20px;min-height:auto}
-.hero h1{font-size:46px;letter-spacing:-1.8px}.hero-description{font-size:15px}.hero-art{min-height:300px}.laundry-circle{width:265px}.laundry-illustration{font-size:115px}.floating-note{right:0;bottom:5px}
-.hero-bottom{gap:10px 22px}.services,.legal{padding:68px 0}.section-heading{margin-bottom:32px}
-.service-grid{gap:12px}.service-card{padding:20px 16px}.service-icon{width:48px;height:48px;font-size:24px;margin-bottom:16px}
-.service-card h3{font-size:16px}.service-card p{font-size:12px}.legal-document summary{padding:18px;font-size:15px}.legal-content{padding:19px}
-.footer-inner{flex-direction:column;align-items:flex-start}
-}
-@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition-duration:.01ms!important}}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <meta name="description"
+    content="Bright & White laundry services, mobile application details, privacy policy, terms and conditions, and data safety compliance.">
+  <title>Bright & White | Laundry & Care | Official Mobile Application & Services</title>
+  <style>
+    :root {
+      --black: #000;
+      --dark: #171717;
+      --white: #fff;
+      --off: #fafafa;
+      --muted: #666;
+      --border: #e5e5e5;
+      --shadow: 0 18px 50px rgba(0, 0, 0, .08)
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 95px
+    }
+
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      color: var(--dark);
+      background: #fff;
+      line-height: 1.7
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none
+    }
+
+    button {
+      font: inherit
+    }
+
+    .container {
+      width: min(1160px, 90%);
+      margin: auto
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(255, 255, 255, .97);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border)
+    }
+
+    .navbar {
+      min-height: 82px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 25px
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      flex-shrink: 0
+    }
+
+    .brand-logo {
+      display: block;
+      width: 190px;
+      max-width: 100%;
+      height: 55px;
+      object-fit: contain;
+      object-position: left center
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 30px
+    }
+
+    .nav-links a {
+      font-size: 14px;
+      font-weight: 600;
+      transition: color .2s
+    }
+
+    .nav-links a:hover {
+      color: #666
+    }
+
+    .nav-cta,
+    .button {
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      gap: 9px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 13px 22px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform .2s, background .2s
+    }
+
+    .nav-cta {
+      color: #fff;
+      background: #000
+    }
+
+    .nav-cta:hover {
+      background: #292929;
+      transform: translateY(-2px)
+    }
+
+    .download-cta {
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      gap: 9px;
+      background: #fff;
+      color: #000;
+      border: 1px solid #000;
+      border-radius: 8px;
+      padding: 13px 22px;
+      font-weight: 700;
+      transition: transform .2s, background .2s
+    }
+
+    .download-cta:hover {
+      background: #eaeaea;
+      transform: translateY(-2px)
+    }
+
+    .app-download {
+      text-align: center;
+      margin: 8px auto 42px;
+      padding: 30px 22px;
+      background: #fafafa;
+      border: 1px solid var(--border);
+      border-radius: 14px
+    }
+
+    .app-download h3 {
+      font-size: 21px;
+      color: #000;
+      margin-bottom: 8px
+    }
+
+    .app-download p {
+      font-size: 14px;
+      color: var(--muted);
+      margin-bottom: 18px
+    }
+
+    .play-store-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: #000;
+      color: #fff !important;
+      border: 1px solid #000;
+      border-radius: 8px;
+      padding: 14px 24px;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none !important;
+      transition: transform .2s, background .2s
+    }
+
+    .play-store-button:hover {
+      background: #292929;
+      transform: translateY(-2px)
+    }
+
+    .play-store-button span {
+      font-size: 20px
+    }
+
+    .hero .play-store-button {
+      background: #fff;
+      color: #000 !important;
+      border-color: #fff
+    }
+
+    .hero .play-store-button:hover {
+      background: #eaeaea
+    }
+
+    .menu-toggle {
+      display: none;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: #000;
+      border-radius: 8px;
+      width: 44px;
+      height: 44px;
+      font-size: 24px;
+      cursor: pointer
+    }
+
+    .hero {
+      position: relative;
+      overflow: hidden;
+      background: #000;
+      color: #fff
+    }
+
+    .hero:after {
+      content: "";
+      position: absolute;
+      width: 500px;
+      height: 500px;
+      border: 1px solid #222;
+      border-radius: 50%;
+      right: -170px;
+      bottom: -280px;
+      box-shadow: 0 0 0 45px rgba(255, 255, 255, .025), 0 0 0 90px rgba(255, 255, 255, .025);
+      pointer-events: none
+    }
+
+    .hero-grid {
+      min-height: 600px;
+      padding: 80px 0;
+      display: grid;
+      grid-template-columns: 1.15fr .85fr;
+      align-items: center;
+      gap: 65px
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-transform: uppercase;
+      letter-spacing: 2.5px;
+      font-size: 11px;
+      font-weight: 700;
+      margin-bottom: 24px
+    }
+
+    .eyebrow:before {
+      content: "";
+      width: 28px;
+      height: 2px;
+      background: #fff
+    }
+
+    .hero h1 {
+      font-size: clamp(43px, 5.5vw, 72px);
+      line-height: 1.08;
+      letter-spacing: -2.7px;
+      margin-bottom: 25px;
+      max-width: 680px
+    }
+
+    .hero h1 span {
+      color: #fff
+    }
+
+    .hero-description {
+      color: #d0d0d0;
+      font-size: 17px;
+      max-width: 510px;
+      margin-bottom: 34px
+    }
+
+    .hero-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px
+    }
+
+    .button-primary {
+      color: #000;
+      background: #fff
+    }
+
+    .button-primary:hover {
+      background: #eaeaea;
+      transform: translateY(-2px)
+    }
+
+    .button-outline {
+      border-color: #777;
+      color: #fff;
+      background: transparent
+    }
+
+    .button-outline:hover {
+      background: #222
+    }
+
+    .hero-art {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: 380px
+    }
+
+    .laundry-circle {
+      width: min(340px, 100%);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: #f2f2f2;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, .3);
+      position: relative
+    }
+
+    .laundry-circle:before {
+      content: "";
+      position: absolute;
+      inset: 20px;
+      border: 1px solid rgba(0, 0, 0, .18);
+      border-radius: 50%
+    }
+
+    .laundry-illustration {
+      font-size: clamp(100px, 13vw, 160px);
+      filter: grayscale(1);
+      position: relative
+    }
+
+    .floating-note {
+      position: absolute;
+      right: -5px;
+      bottom: 24px;
+      padding: 16px 21px;
+      background: #fff;
+      color: #000;
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      font-weight: 700;
+      font-size: 13px
+    }
+
+    .floating-note span {
+      display: block;
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--muted)
+    }
+
+    .hero-bottom {
+      border-top: 1px solid #333;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px 45px;
+      padding: 20px 0;
+      color: #d0d0d0;
+      font-size: 13px
+    }
+
+    .hero-bottom span:before {
+      content: "✓";
+      color: #fff;
+      margin-right: 9px;
+      font-weight: 800
+    }
+
+    .services {
+      padding: 100px 0;
+      background: var(--off)
+    }
+
+    .section-heading {
+      text-align: center;
+      max-width: 690px;
+      margin: 0 auto 48px
+    }
+
+    .section-label {
+      color: #555;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 2.8px;
+      text-transform: uppercase;
+      margin-bottom: 13px
+    }
+
+    .section-heading h2 {
+      color: #000;
+      font-size: clamp(31px, 4vw, 45px);
+      letter-spacing: -1.3px;
+      line-height: 1.2;
+      margin-bottom: 17px
+    }
+
+    .section-heading p {
+      color: var(--muted);
+      font-size: 15px
+    }
+
+    .service-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 20px
+    }
+
+    .service-card {
+      background: #fff;
+      padding: 29px 24px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      transition: transform .25s, box-shadow .25s
+    }
+
+    .service-card:hover {
+      transform: translateY(-6px);
+      box-shadow: var(--shadow)
+    }
+
+    .service-icon {
+      display: grid;
+      place-items: center;
+      width: 58px;
+      height: 58px;
+      background: #f0f0f0;
+      border-radius: 14px;
+      font-size: 28px;
+      margin-bottom: 24px;
+      filter: grayscale(1)
+    }
+
+    .service-card h3 {
+      font-size: 18px;
+      color: #000;
+      margin-bottom: 12px
+    }
+
+    .service-card p {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.8
+    }
+
+    .service-note {
+      margin-top: 30px;
+      background: #f0f0f0;
+      padding: 19px 23px;
+      border-radius: 10px;
+      text-align: center;
+      color: #555;
+      font-size: 13px
+    }
+
+    .legal {
+      padding: 100px 0;
+      background: #fff
+    }
+
+    .legal-layout {
+      display: grid;
+      grid-template-columns: .7fr 1.3fr;
+      align-items: start;
+      gap: 55px
+    }
+
+    .legal-intro {
+      position: sticky;
+      top: 115px
+    }
+
+    .legal-intro h2 {
+      color: #000;
+      font-size: clamp(32px, 4vw, 44px);
+      letter-spacing: -1.3px;
+      line-height: 1.2;
+      margin-bottom: 18px
+    }
+
+    .legal-intro>p {
+      color: var(--muted);
+      font-size: 14px;
+      margin-bottom: 23px
+    }
+
+    .legal-contact {
+      border-top: 1px solid var(--border);
+      padding-top: 22px;
+      margin-top: 26px
+    }
+
+    .legal-contact h3 {
+      color: #000;
+      font-size: 15px;
+      margin-bottom: 10px
+    }
+
+    .legal-contact p {
+      margin-bottom: 8px;
+      overflow-wrap: anywhere;
+      font-size: 13px
+    }
+
+    .legal-contact a,
+    .legal-document a {
+      color: #111;
+      text-decoration: underline;
+      text-underline-offset: 3px
+    }
+
+    .legal-documents {
+      display: grid;
+      gap: 18px
+    }
+
+    .legal-document {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: #fff
+    }
+
+    .legal-document summary {
+      cursor: pointer;
+      list-style: none;
+      padding: 22px 25px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+      color: #000;
+      font-weight: 800;
+      font-size: 17px
+    }
+
+    .legal-document summary::-webkit-details-marker {
+      display: none
+    }
+
+    .legal-document summary:after {
+      content: "+";
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #f0f0f0;
+      color: #000;
+      font-size: 21px
+    }
+
+    .legal-document[open] summary:after {
+      content: "−"
+    }
+
+    .legal-content {
+      border-top: 1px solid var(--border);
+      padding: 25px
+    }
+
+    .legal-content h3 {
+      color: #000;
+      font-size: 16px;
+      margin: 22px 0 8px
+    }
+
+    .legal-content h3:first-child {
+      margin-top: 0
+    }
+
+    .legal-content p,
+    .legal-content li {
+      color: #58605b;
+      font-size: 13px;
+      line-height: 1.9
+    }
+
+    .legal-content p {
+      margin-bottom: 12px
+    }
+
+    .legal-content ul {
+      padding-left: 22px;
+      margin-bottom: 15px
+    }
+
+    .legal-content li {
+      margin-bottom: 6px
+    }
+
+    .last-updated {
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 22px
+    }
+
+    .important-notice {
+      border-left: 3px solid #000;
+      background: #f5f5f5;
+      padding: 14px 16px;
+      font-size: 12px;
+      color: #555;
+      margin-bottom: 20px
+    }
+
+    .deletion-box {
+      background: #fafafa;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 22px;
+      margin: 18px 0 24px
+    }
+
+    .deletion-box h4 {
+      color: #000;
+      font-size: 15px;
+      margin-bottom: 10px
+    }
+
+    .deletion-steps {
+      padding-left: 20px;
+      margin-bottom: 16px
+    }
+
+    .deletion-steps li {
+      color: #444;
+      font-size: 13px;
+      line-height: 1.8;
+      margin-bottom: 8px
+    }
+
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 16px 0 22px;
+      font-size: 13px
+    }
+
+    .data-table th,
+    .data-table td {
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      text-align: left;
+      vertical-align: top
+    }
+
+    .data-table th {
+      background: #f0f0f0;
+      color: #000;
+      font-weight: 700
+    }
+
+    .data-table td {
+      color: #555
+    }
+
+    .deletion-email-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #000;
+      color: #fff !important;
+      text-decoration: none !important;
+      padding: 11px 20px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      margin-top: 8px
+    }
+
+    .deletion-email-btn:hover {
+      background: #333
+    }
+
+    .app-features {
+      padding: 100px 0;
+      background: #fff;
+      border-bottom: 1px solid var(--border)
+    }
+
+    .app-meta-badge {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: var(--off);
+      border: 1px solid var(--border);
+      border-radius: 30px;
+      padding: 8px 20px;
+      margin-bottom: 28px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #555
+    }
+
+    .app-meta-badge strong {
+      color: #000
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+      margin-top: 35px
+    }
+
+    .feature-card {
+      background: var(--off);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 26px 22px;
+      transition: transform .2s, box-shadow .2s
+    }
+
+    .feature-card:hover {
+      transform: translateY(-4px);
+      box-shadow: var(--shadow)
+    }
+
+    .feature-icon {
+      display: inline-grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      background: #000;
+      color: #fff;
+      border-radius: 10px;
+      font-size: 22px;
+      margin-bottom: 16px
+    }
+
+    .feature-card h3 {
+      font-size: 17px;
+      color: #000;
+      margin-bottom: 10px
+    }
+
+    .feature-card p {
+      font-size: 13px;
+      color: #555;
+      line-height: 1.8
+    }
+
+    .permission-badge {
+      display: inline-block;
+      background: #f0f0f0;
+      border-radius: 4px;
+      padding: 2px 8px;
+      font-family: monospace;
+      font-size: 11px;
+      color: #111;
+      margin-top: 8px
+    }
+
+    footer {
+      background: #000;
+      color: #d0d0d0;
+      padding: 28px 0
+    }
+
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap
+    }
+
+    .footer-inner p {
+      font-size: 12px
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 22px;
+      flex-wrap: wrap
+    }
+
+    .footer-links a {
+      font-size: 12px
+    }
+
+    .footer-links a:hover {
+      color: #fff
+    }
+
+    @media(max-width:900px) {
+      .hero-grid {
+        grid-template-columns: 1fr .8fr;
+        gap: 25px
+      }
+
+      .service-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr))
+      }
+
+      .feature-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr))
+      }
+
+      .legal-layout {
+        grid-template-columns: 1fr;
+        gap: 35px
+      }
+
+      .legal-intro {
+        position: static
+      }
+    }
+
+    @media(max-width:650px) {
+      .container {
+        width: 91%
+      }
+
+      .navbar {
+        min-height: 72px
+      }
+
+      .brand-logo {
+        width: 155px;
+        height: 46px
+      }
+
+      .menu-toggle {
+        display: block
+      }
+
+      .nav-links {
+        display: none;
+        position: absolute;
+        top: 71px;
+        left: 0;
+        right: 0;
+        background: #fff;
+        border-bottom: 1px solid var(--border);
+        padding: 20px 5%;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0
+      }
+
+      .nav-links.open {
+        display: flex
+      }
+
+      .nav-links a {
+        padding: 12px 0
+      }
+
+      .nav-links .nav-cta {
+        margin-top: 10px;
+        text-align: center
+      }
+
+      .hero-grid {
+        grid-template-columns: 1fr;
+        padding: 65px 0 35px;
+        gap: 20px;
+        min-height: auto
+      }
+
+      .hero h1 {
+        font-size: 46px;
+        letter-spacing: -1.8px
+      }
+
+      .hero-description {
+        font-size: 15px
+      }
+
+      .hero-art {
+        min-height: 300px
+      }
+
+      .laundry-circle {
+        width: 265px
+      }
+
+      .laundry-illustration {
+        font-size: 115px
+      }
+
+      .floating-note {
+        right: 0;
+        bottom: 5px
+      }
+
+      .hero-bottom {
+        gap: 10px 22px
+      }
+
+      .services,
+      .app-features,
+      .legal {
+        padding: 68px 0
+      }
+
+      .section-heading {
+        margin-bottom: 32px
+      }
+
+      .service-grid {
+        gap: 12px
+      }
+
+      .service-card {
+        padding: 20px 16px
+      }
+
+      .service-icon {
+        width: 48px;
+        height: 48px;
+        font-size: 24px;
+        margin-bottom: 16px
+      }
+
+      .feature-grid {
+        grid-template-columns: 1fr;
+        gap: 16px
+      }
+
+      .service-card h3 {
+        font-size: 16px
+      }
+
+      .service-card p {
+        font-size: 12px
+      }
+
+      .legal-document summary {
+        padding: 18px;
+        font-size: 15px
+      }
+
+      .legal-content {
+        padding: 19px
+      }
+
+      .footer-inner {
+        flex-direction: column;
+        align-items: flex-start
+      }
+    }
+
+    @media(prefers-reduced-motion:reduce) {
+
+      *,
+      *:before,
+      *:after {
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important
+      }
+    }
+  </style>
 </head>
+
 <body>
-<header>
-  <div class="container navbar">
-    <a href="#home" class="brand" aria-label="Bright and White home">
-      <img src="./bw_logo.png" alt="Bright & White" class="brand-logo">
-    </a>
-    <button class="menu-toggle" id="menuToggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="navLinks">☰</button>
-    <nav class="nav-links" id="navLinks">
-      <a href="#home">Home</a>
-      <a href="#services">Our Services</a>
-      <a href="#privacy">Privacy Policy</a>
-      <a href="#terms">Terms &amp; Conditions</a>
-      <a class="nav-cta" href="#services">Explore Services ↗</a>
-    </nav>
-  </div>
-</header>
+  <header>
+    <div class="container navbar">
+      <a href="#home" class="brand" aria-label="Bright and White home">
+        <img src="./bw_logo.png" alt="Bright & White" class="brand-logo">
+      </a>
+      <button class="menu-toggle" id="menuToggle" aria-label="Open navigation menu" aria-expanded="false"
+        aria-controls="navLinks">☰</button>
+      <nav class="nav-links" id="navLinks">
+        <a href="#home">Home</a>
+        <a href="#app-features">App Features</a>
+        <a href="#services">Our Services</a>
+        <a href="#privacy">Privacy Policy</a>
+        <a href="#terms">Terms &amp; Conditions</a>
+        <a href="#delete-account">Delete Account</a>
+        <a class="nav-cta" href="https://play.google.com/store/apps/details?id=in.brightandwhite.app" target="_blank"
+          rel="noopener noreferrer">Download App ↗</a>
+      </nav>
+    </div>
+  </header>
 
-<main>
-  <!-- SECTION 1: HERO -->
-  <section class="hero" id="home">
-    <div class="container">
-      <div class="hero-grid">
-        <div>
-          <div class="eyebrow">Laundry care made convenient</div>
-          <h1>Fresh clothes.<br><span>Fresh beginnings.</span></h1>
-          <p class="hero-description">Bright &amp; White makes laundry care simpler with convenient washing, drying, ironing and garment care services. Spend less time on laundry and more time on what matters.</p>
-          <div class="hero-buttons">
-            <a class="button button-primary" href="#services">Discover Our Services →</a>
-            <a class="button button-outline" href="#legal">Our Policies</a>
+  <main>
+    <!-- SECTION 1: HERO -->
+    <section class="hero" id="home">
+      <div class="container">
+        <div class="hero-grid">
+          <div>
+            <div class="eyebrow">Laundry care made convenient</div>
+            <h1>Fresh clothes.<br><span>Fresh beginnings.</span></h1>
+            <p class="hero-description">Bright &amp; White makes laundry care simpler with convenient washing, drying,
+              ironing and garment care services. Spend less time on laundry and more time on what matters.</p>
+            <div class="hero-buttons">
+              <a class="play-store-button" href="https://play.google.com/store/apps/details?id=in.brightandwhite.app"
+                target="_blank" rel="noopener noreferrer"><span aria-hidden="true">▶</span> Download on Google Play</a>
+              <a class="button button-outline" href="#privacy">Privacy Policy</a>
+            </div>
+          </div>
+          <div class="hero-art" aria-label="Laundry care illustration">
+            <div class="laundry-circle"><span class="laundry-illustration" aria-hidden="true">🧺</span></div>
+            <div class="floating-note">Care in every wash<span>Your laundry, our priority</span></div>
           </div>
         </div>
-        <div class="hero-art" aria-label="Laundry care illustration">
-          <div class="laundry-circle"><span class="laundry-illustration" aria-hidden="true">🧺</span></div>
-          <div class="floating-note">Care in every wash<span>Your laundry, our priority</span></div>
+        <div class="hero-bottom">
+          <span>Convenient laundry care</span><span>Garment-conscious service</span><span>Clear service
+            information</span>
         </div>
       </div>
-      <div class="hero-bottom">
-        <span>Convenient laundry care</span><span>Garment-conscious service</span><span>Clear service information</span>
-      </div>
-    </div>
-  </section>
+    </section>
 
-  <!-- SECTION 2: SERVICES -->
-  <section class="services" id="services">
-    <div class="container">
-      <div class="section-heading">
-        <div class="section-label">What we offer</div>
-        <h2>Care for every kind of laundry</h2>
-        <p>Explore our laundry services designed to make everyday garment care more convenient. Service availability and pricing may vary by location and selected service.</p>
-      </div>
-      <div class="service-grid">
-        <article class="service-card"><div class="service-icon" aria-hidden="true">🫧</div><h3>Wash &amp; Care</h3><p>Laundry washing services for everyday garments, with care appropriate to the selected service and garment requirements.</p></article>
-        <article class="service-card"><div class="service-icon" aria-hidden="true">🌬️</div><h3>Drying</h3><p>Drying services intended to help make your laundry ready for the next step in your garment care routine.</p></article>
-        <article class="service-card"><div class="service-icon" aria-hidden="true">👔</div><h3>Ironing</h3><p>Ironing and finishing services to help your clothes look neat and ready to wear.</p></article>
-        <article class="service-card"><div class="service-icon" aria-hidden="true">🧥</div><h3>Garment Care</h3><p>Garment-care options based on the service selected, fabric type and care instructions where applicable.</p></article>
-      </div>
-      <div class="service-note">Actual services, serviceable locations, applicable charges and estimated completion times are confirmed during booking.</div>
-    </div>
-  </section>
+    <!-- SECTION 2: APP FEATURES & PLAY STORE DETAILS -->
+    <section class="app-features" id="app-features">
+      <div class="container">
+        <div class="section-heading">
+          <div class="section-label">Google Play Application Details</div>
+          <h2>Bright &amp; White Mobile App</h2>
+          <p>Official Android application for Bright &amp; White laundry and garment care services. Designed to provide
+            transparent, trackable, and dependable laundry care right from your smartphone.</p>
+        </div>
 
-  <!-- SECTION 3: LEGAL INFORMATION -->
-  <section class="legal" id="legal">
-    <div class="container">
-      <div class="legal-layout">
-        <div class="legal-intro">
-          <div class="section-label">Transparency &amp; trust</div>
-          <h2>Your trust matters to us.</h2>
-          <p>Please read our policies to understand how Bright &amp; White handles personal information, provides services and manages payments, cancellations and customer requests.</p>
-          <div class="legal-contact">
-            <h3>Contact &amp; business information</h3>
-            <p><strong>Business:</strong> Bright &amp; White</p>
-            <p><strong>Website:</strong> <a href="https://brightandwhite.in/">brightandwhite.in</a></p>
-            <p><strong>Email:</strong> <a href="mailto:brightandwhiteofficial@gmail.com">brightandwhiteofficial@gmail.com</a></p>
-            <p><strong>Phone:</strong> 7680829790</p>
-            <p><strong>Business address:</strong> Plot28, Sai Colony phase-2, Hayathnagar, Hyderabad, Ranga Reddy Telangana
-501505</p>
+        <div style="text-align:center;">
+          <div class="app-meta-badge">
+            <span>Application: <strong>Bright &amp; White</strong></span> •
+            <span>Package ID: <strong>in.brightandwhite.app</strong></span> •
+            <span>Developer: <strong>Bright &amp; White</strong></span> •
+            <span>Platform: <strong>Android (Google Play)</strong></span>
           </div>
         </div>
 
-        <div class="legal-documents">
-          <details class="legal-document" id="privacy" open>
-            <summary>Privacy Policy</summary>
-            <div class="legal-content">
-              <p class="last-updated">Last updated: 13 October 2026</p>
-              <div class="important-notice">Before publishing, replace all contact placeholders and confirm this policy accurately reflects the information your actual mobile application and backend collect.</div>
-              <h3>1. Introduction</h3>
-              <p>Bright &amp; White ("we", "our" or "us") provides laundry and garment-care services. This Privacy Policy explains how we collect, use, store, disclose and protect personal information when you visit our website, use our mobile application or interact with our services.</p>
-              <h3>2. Information We May Collect</h3>
-              <p>Depending on the features you use, information may include:</p>
-              <ul>
-                <li>Contact information, such as your name, phone number and email address.</li>
-                <li>Delivery or pickup addresses and service-location information.</li>
-                <li>Order details, selected services, order status and service history.</li>
-                <li>Payment status, transaction references and payment-related records.</li>
-                <li>Account identifiers, authentication records and support communications.</li>
-                <li>Device, diagnostic and technical information necessary to operate, secure and troubleshoot our services.</li>
-                <li>Location information if you enable and use a location-dependent feature.</li>
-              </ul>
-              <p>We aim to collect only information needed for the relevant service, legal obligations, security or customer support. The information actually collected depends on your use of the application and your device permissions.</p>
-              <h3>3. How We Use Information</h3>
-              <p>We may use relevant information to:</p>
-              <ul>
-                <li>Create and manage customer accounts.</li><li>Accept and process service bookings and orders.</li>
-                <li>Arrange pickup, delivery and order-status updates.</li><li>Process payments and verify transaction status.</li>
-                <li>Provide customer support and respond to complaints.</li><li>Maintain security, prevent fraud and investigate misuse.</li>
-                <li>Improve reliability and performance of our services.</li><li>Meet applicable legal, tax, accounting and regulatory requirements.</li>
-              </ul>
-              <h3>4. Payments</h3>
-              <p>Payments may be processed through third-party payment service providers, including Razorpay where enabled. Payment processing is subject to the relevant provider's terms and privacy practices. We may receive transaction references, payment status and other information required to reconcile your order. We do not intend to store your full payment-card credentials on our own systems.</p>
-              <h3>5. Sharing of Information</h3>
-              <p>We may share relevant information with service providers that help us operate our application, host data, process payments, communicate with customers, or fulfill pickup and delivery requests. Information may also be disclosed when required by law, to protect rights and safety, or with your consent.</p>
-              <p>We do not sell personal information to third parties for their independent marketing purposes. Any sharing practices must reflect the services and integrations actually used by Bright &amp; White.</p>
-              <h3>6. Storage and Security</h3>
-              <p>We use appropriate technical and organizational measures intended to protect information from unauthorized access, alteration, disclosure or destruction. Information may be processed using secure hosting and database providers. No internet transmission or storage system can be guaranteed completely secure.</p>
-              <h3>7. Data Retention</h3>
-              <p>We retain personal information for as long as reasonably necessary to provide services, maintain business records, resolve disputes, enforce agreements and comply with applicable law. Retention periods depend on the type of information and the relevant legal or operational need.</p>
-              <h3>8. Your Choices and Rights</h3>
-              <p>Subject to applicable law, you may request access to, correction of, or deletion of eligible personal information. You may also withdraw permissions granted through your device settings. Some information may need to be retained where required by law or for legitimate recordkeeping purposes.</p>
-              <p>To submit a privacy request, contact us using the support details listed on this page. For account deletion, use the deletion feature in the application where available or contact our support team.</p>
-              <h3>9. Children's Privacy</h3>
-              <p>Our services are not intended to knowingly collect children's personal information without appropriate authorization where required by law. If you believe a child has provided personal information improperly, please contact us so that we can review the request.</p>
-              <h3>10. Third-Party Services and Links</h3>
-              <p>Our services may use or link to third-party platforms. Their privacy practices are governed by their own policies. We encourage you to review those policies before providing information to those providers.</p>
-              <h3>11. Changes to This Policy</h3>
-              <p>We may update this Privacy Policy as our services, practices or legal requirements change. The revised policy will be published on this page with an updated revision date.</p>
-              <h3>12. Contact Us</h3>
-              <p>For privacy-related questions or requests, contact Bright &amp; White at <a href="mailto:brightandwhiteofficial@gmail.com">brightandwhiteofficial@gmail.com</a> or use the business contact details provided on this page.</p>
-              <h3>Backend </h3>
-              <p>Backend runs on <a href="https://api.brightandwhite.in/">api.brightandwhite.in</a></p>
-            </div>
-          </details>
+        <div class="app-download">
+          <h3>Get the Bright &amp; White App</h3>
+          <p>Download our official Android app from Google Play and book your laundry services with ease.</p>
+          <a class="play-store-button" href="https://play.google.com/store/apps/details?id=in.brightandwhite.app"
+            target="_blank" rel="noopener noreferrer"><span aria-hidden="true">▶</span> Get it on Google Play</a>
+        </div>
 
-          <details class="legal-document" id="terms">
-            <summary>Terms &amp; Conditions</summary>
-            <div class="legal-content">
-              <p class="last-updated">Last updated: 13 October 2026</p>
-              <div class="important-notice">Review these terms against your actual booking, delivery, cancellation, refund and complaint-handling procedures before making the website public.</div>
-              <h3>1. Acceptance of Terms</h3>
-              <p>These Terms &amp; Conditions govern your access to the Bright &amp; White website, mobile application and laundry services. By using our services or placing an order, you agree to these terms and applicable law. If you do not agree, please do not use the services.</p>
-              <h3>2. Services and Availability</h3>
-              <p>Bright &amp; White provides laundry and garment-care services according to the options displayed at the time of booking. Service availability may depend on your location, operational capacity, garment requirements and other applicable restrictions. A service request is subject to confirmation through our booking system.</p>
-              <h3>3. Customer Responsibilities</h3>
-              <p>You agree to:</p>
-              <ul>
-                <li>Provide accurate contact, address and booking information.</li><li>Ensure that pickup and delivery details are correct.</li>
-                <li>Provide accurate garment-care instructions and disclose relevant garment conditions.</li><li>Keep account credentials and verification codes secure.</li>
-                <li>Use the application lawfully and not interfere with its operation.</li>
-              </ul>
-              <h3>4. Pricing and Charges</h3>
-              <p>Applicable service prices, taxes, delivery charges and other fees will be shown or communicated through the relevant booking process. The price applicable to an order is the price confirmed for that booking, subject to disclosed adjustments, customer-approved changes and applicable law.</p>
-              <h3>5. Orders and Payment</h3>
-              <p>Orders must be submitted through the available booking process. Payment methods depend on what is enabled at checkout. Online payments may be processed by authorized third-party providers such as Razorpay. An order or payment is considered confirmed according to the status communicated by the booking system and payment provider.</p>
-              <p>Do not share your passwords, payment authentication credentials or OTPs with unauthorized persons. Payment confirmation should be based on the official transaction status, not merely a screenshot or message from a user.</p>
-              <h3>6. Pickup, Delivery and Completion</h3>
-              <p>Pickup, delivery and completion estimates are provided for convenience and may change due to operational, weather, access, garment-care or other circumstances. Customers should provide reasonable access to the specified location and cooperate with the authorized service personnel.</p>
-              <h3>7. Cancellations and Refunds</h3>
-              <p>Cancellation eligibility, applicable charges and refund eligibility depend on the order's processing stage and the terms communicated during booking. If a cancellation or refund request is eligible, it will be reviewed and processed according to the applicable payment-provider procedures and legal requirements.</p>
-              <p>For cancellation, refund, failed-payment or duplicate-payment assistance, contact our support team with your order reference and transaction details. Do not send full card numbers, passwords or payment authentication credentials.</p>
-              <p>Before publishing, ensure this section matches your actual cancellation rules, refund timelines and customer support procedures. Do not advertise a refund timeline that your business cannot honor.</p>
-              <h3>8. Garment Care and Service Limitations</h3>
-              <p>Customers should provide accurate care instructions and disclose known stains, damage or special handling requirements. Outcomes may vary depending on fabric, garment condition, stain type and manufacturer care instructions. Any specific damage, loss or compensation policy must comply with applicable law and any commitments made during booking.</p>
-              <p>Nothing in these terms excludes or restricts rights or remedies that cannot lawfully be excluded or restricted.</p>
-              <h3>9. Acceptable Use</h3>
-              <p>You must not misuse our website or application, attempt unauthorized access, interfere with security controls, submit fraudulent bookings or payments, or use the services for unlawful purposes.</p>
-              <h3>10. Third-Party Providers</h3>
-              <p>Certain features may rely on third-party providers for payment processing, hosting, communications, maps or other services. Their separate terms may apply to your use of those features.</p>
-              <h3>11. Suspension and Service Changes</h3>
-              <p>We may suspend access where reasonably necessary for security, suspected fraud, unlawful activity, maintenance or operational reasons, subject to applicable law. We may modify or discontinue features where reasonably necessary and will honor applicable legal obligations and confirmed customer commitments.</p>
-              <h3>12. Complaints and Support</h3>
-              <p>For service concerns, order disputes, payment issues or complaints, contact us using the support details displayed on this website. Please include your order reference and a description of the issue. We will review the request in accordance with our applicable procedures and legal obligations.</p>
-              <h3>13. Governing Law</h3>
-              <p>These terms are subject to the laws of India. Any jurisdiction or dispute-resolution provision will operate subject to applicable law and the jurisdiction of the competent courts.</p>
-              <h3>14. Changes to These Terms</h3>
-              <p>We may update these terms as our services or legal requirements change. The current version and its revision date will be displayed on this page.</p>
-              <h3>15. Contact Information</h3>
-              <p>For questions regarding these terms, contact Bright &amp; White at <a href="mailto:brightandwhiteofficial@gmail.com">brightandwhiteofficial@gmail.com</a> or use the business contact details listed on this page.</p>
-            </div>
-          </details>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-icon">📍</div>
+            <h3>Doorstep Pickup &amp; Delivery</h3>
+            <p>Schedule effortless pickups and deliveries at your convenience. Pin your exact address or apartment
+              location so our certified laundry drivers arrive promptly.</p>
+            <span class="permission-badge">Uses: Location &amp; Geocoding</span>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🚚</div>
+            <h3>Live Order Tracking</h3>
+            <p>Follow your laundry at every step: Pickup Scheduled, In Transit, Processing at Facility, Quality Checked,
+              and Out for Delivery with real-time driver ETA.</p>
+            <span class="permission-badge">Uses: Trip Status &amp; Real-time Sync</span>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">✨</div>
+            <h3>Custom Garment Care</h3>
+            <p>Select tailored care routines for everyday clothes, delicate fabrics, formal wear, and linens. Choose
+              Wash &amp; Fold, Steam Ironing, Wash &amp; Iron, or Dry Cleaning.</p>
+            <span class="permission-badge">Transparent Category Pricing</span>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">📷</div>
+            <h3>Garment Inspection &amp; Notes</h3>
+            <p>Take or upload photos of garments to document pre-existing stains, fabric tears, or special care
+              instructions before processing begins.</p>
+            <span class="permission-badge">Uses: Camera (Optional)</span>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">💳</div>
+            <h3>Secure Digital Payments</h3>
+            <p>Pay smoothly and safely using UPI (Google Pay, PhonePe, Paytm), Credit/Debit Cards, Net Banking via
+              Razorpay, or Cash on Delivery.</p>
+            <span class="permission-badge">PCI-DSS Compliant via Razorpay</span>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🔔</div>
+            <h3>Instant Status Notifications</h3>
+            <p>Receive timely push notifications and SMS updates when your order is collected, when washing finishes,
+              and when your delivery is en route.</p>
+            <span class="permission-badge">Uses: Firebase Notifications</span>
+          </article>
         </div>
       </div>
+    </section>
+
+    <!-- SECTION 3: SERVICES -->
+    <section class="services" id="services">
+      <div class="container">
+        <div class="section-heading">
+          <div class="section-label">What we offer</div>
+          <h2>Care for every kind of laundry</h2>
+          <p>Explore our laundry services designed to make everyday garment care more convenient. Service availability
+            and pricing may vary by location and selected service.</p>
+        </div>
+        <div class="service-grid">
+          <article class="service-card">
+            <div class="service-icon" aria-hidden="true">🫧</div>
+            <h3>Wash &amp; Care</h3>
+            <p>Laundry washing services for everyday garments, with care appropriate to the selected service and garment
+              requirements.</p>
+          </article>
+          <article class="service-card">
+            <div class="service-icon" aria-hidden="true">🌬️</div>
+            <h3>Drying</h3>
+            <p>Drying services intended to help make your laundry ready for the next step in your garment care routine.
+            </p>
+          </article>
+          <article class="service-card">
+            <div class="service-icon" aria-hidden="true">👔</div>
+            <h3>Ironing</h3>
+            <p>Ironing and finishing services to help your clothes look neat and ready to wear.</p>
+          </article>
+          <article class="service-card">
+            <div class="service-icon" aria-hidden="true">🧥</div>
+            <h3>Garment Care</h3>
+            <p>Garment-care options based on the service selected, fabric type and care instructions where applicable.
+            </p>
+          </article>
+        </div>
+        <div class="service-note">Actual services, serviceable locations, applicable charges and estimated completion
+          times are confirmed during booking.</div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: LEGAL INFORMATION -->
+    <section class="legal" id="legal">
+      <div class="container">
+        <div class="legal-layout">
+          <div class="legal-intro">
+            <div class="section-label">Transparency &amp; trust</div>
+            <h2>Your trust matters to us.</h2>
+            <p>Please read our policies to understand how Bright &amp; White handles personal information, provides
+              services and manages payments, cancellations and customer requests.</p>
+            <div class="legal-contact">
+              <h3>Contact &amp; business information</h3>
+              <p><strong>Business:</strong> Bright &amp; White</p>
+              <p><strong>Website:</strong> <a href="https://brightandwhite.in/">brightandwhite.in</a></p>
+              <p><strong>Email:</strong> <a
+                  href="mailto:brightandwhiteofficial@gmail.com">brightandwhiteofficial@gmail.com</a></p>
+              <p><strong>Phone:</strong> 7680829790</p>
+              <p><strong>Business address:</strong> Plot28, Sai Colony phase-2, Hayathnagar, Hyderabad, Ranga Reddy
+                Telangana
+                501505</p>
+            </div>
+          </div>
+
+          <div class="legal-documents">
+            <details class="legal-document" id="privacy" open>
+              <summary>Privacy Policy</summary>
+              <div class="legal-content">
+                <p class="last-updated">Last updated: 27 October 2026</p>
+                <h3>1. Introduction &amp; Scope</h3>
+                <p>Bright &amp; White ("we", "our" or "us") provides professional laundry, dry cleaning, ironing and
+                  garment-care services. This Privacy Policy governs the collection, use, storage, protection and
+                  disclosure of personal data when you visit our website at <a
+                    href="https://brightandwhite.in/">brightandwhite.in</a>, use our Android mobile application
+                  <strong>Bright &amp; White</strong> (Package ID: <code>in.brightandwhite.app</code>), or interact with
+                  our laundry platform.</p>
+                <p>We are committed to protecting your privacy in full compliance with the <strong>Google Play Developer
+                    Program Policies (User Data &amp; Data Safety)</strong> and the <strong>Information Technology Act,
+                    2000 (and Digital Personal Data Protection Act, 2023)</strong> of India.</p>
+
+                <h3>2. App &amp; Developer Attribution</h3>
+                <p><strong>App Title:</strong> Bright &amp; White</p>
+                <p><strong>Android Application ID:</strong> <code>in.brightandwhite.app</code></p>
+                <p><strong>Developer / Organization Name:</strong> Bright &amp; White</p>
+                <p><strong>Official Contact Email:</strong> <a
+                    href="mailto:brightandwhiteofficial@gmail.com">brightandwhiteofficial@gmail.com</a></p>
+                <p><strong>Registered Physical Address:</strong> Plot 28, Sai Colony phase-2, Hayathnagar, Hyderabad,
+                  Ranga Reddy, Telangana 501505, India</p>
+
+                <h3>3. Information We Collect &amp; Android Permissions Used</h3>
+                <p>To deliver on-demand laundry and garment-care services, the Bright &amp; White Android app requests
+                  and uses specific permissions and data types. We collect only what is strictly required to fulfill
+                  your orders safely and efficiently:</p>
+
+                <ul>
+                  <li><strong>Contact Information &amp; Profile Data:</strong> Full name, 10-digit Indian mobile number
+                    (+91), email address, and account credentials. Used for user authentication, OTP verification, order
+                    coordination, invoice delivery, and customer service.</li>
+                  <li><strong>Delivery Addresses &amp; Geographic Location:</strong>
+                    <ul>
+                      <li><span class="permission-badge">android.permission.ACCESS_FINE_LOCATION</span> and <span
+                          class="permission-badge">android.permission.ACCESS_COARSE_LOCATION</span>: Used when you
+                        select your delivery or pickup address to accurately route laundry drivers to your doorstep,
+                        verify service area coverage, and provide live order dispatch tracking while the application is
+                        active.</li>
+                      <li><em>We do not run persistent background foreground services for location tracking when no
+                          active operation is underway. Location data is never shared or sold to advertising
+                          networks.</em></li>
+                    </ul>
+                  </li>
+                  <li><strong>Camera &amp; Photo Access:</strong>
+                    <ul>
+                      <li><span class="permission-badge">android.permission.CAMERA</span>: Used optionally when you or
+                        our service agents take photos of garments before processing to document special instructions,
+                        pre-existing fabric tears, or stains, and for scanning order QR tags. Access is requested
+                        on-demand only when using this feature.</li>
+                    </ul>
+                  </li>
+                  <li><strong>Push Notifications:</strong>
+                    <ul>
+                      <li><span class="permission-badge">android.permission.POST_NOTIFICATIONS</span>: Used to deliver
+                        essential transactional order updates, driver arrival alerts, invoice links, and security
+                        authentication messages via Google Firebase Cloud Messaging (FCM). You can toggle notifications
+                        at any time in device settings.</li>
+                    </ul>
+                  </li>
+                  <li><strong>Order &amp; Transaction Details:</strong> Selected laundry categories, garment counts,
+                    order history, timestamps, special handling instructions, and digital invoice copies.</li>
+                  <li><strong>Payment Data:</strong> Payment transaction references, payment mode (UPI, card, net
+                    banking), and payment status received from our authorized gateway partner (Razorpay). <em>Bright
+                      &amp; White does not store credit/debit card numbers, CVVs, or bank netbanking passwords on its
+                      servers.</em></li>
+                  <li><strong>Device &amp; Diagnostic Data:</strong> Device model, OS version, application crash
+                    reports, and performance logs used exclusively for security, bug fixing, and platform reliability.
+                  </li>
+                </ul>
+
+                <h3>4. How We Use Collected Data</h3>
+                <p>We use your personal data exclusively for legitimate operational purposes:</p>
+                <ul>
+                  <li>To register, verify, and manage customer accounts.</li>
+                  <li>To schedule, process, pick up, wash, iron, and deliver your laundry orders.</li>
+                  <li>To provide live order tracking, delivery status updates, and digital receipts.</li>
+                  <li>To securely process payments and issue GST-compliant invoices.</li>
+                  <li>To provide responsive customer support and resolve order inquiries or claims.</li>
+                  <li>To detect and prevent fraudulent bookings, unauthorized logins, or system misuse.</li>
+                  <li>To comply with statutory legal, taxation, and regulatory mandates under Indian law.</li>
+                </ul>
+
+                <h3>5. Third-Party Service Providers</h3>
+                <p>We do not sell, rent, or trade your personal data. We disclose relevant data only to trusted service
+                  providers that help operate our platform under strict contractual confidentiality and data protection
+                  obligations:</p>
+                <ul>
+                  <li><strong>Google Play Services &amp; Firebase (Google LLC):</strong> Cloud messaging for push
+                    notifications, crash analytics, and core app runtime services.</li>
+                  <li><strong>Google Maps Platform (Google LLC):</strong> Mapping and geocoding services to assist with
+                    address lookup and driver routing.</li>
+                  <li><strong>Razorpay Software Private Limited:</strong> PCI-DSS certified payment gateway facilitating
+                    safe UPI, card, and netbanking transactions.</li>
+                  <li><strong>Cloud &amp; Database Hosting:</strong> Secure, encrypted cloud servers and database
+                    infrastructure hosted on Supabase with restricted administrative access.</li>
+                </ul>
+
+                <h3>6. Data Storage &amp; Security Measures</h3>
+                <p>We implement industry-standard administrative, physical, and technical security safeguards to protect
+                  your personal data against unauthorized access, loss, alteration, or disclosure. All data
+                  transmissions between the Bright &amp; White Android app and our backend (<a
+                    href="https://api.brightandwhite.in/">api.brightandwhite.in</a>) are encrypted using Transport Layer
+                  Security (TLS/HTTPS). Authentication tokens and passwords are cryptographically salted and hashed.</p>
+
+                <h3>7. Data Retention &amp; Erasure</h3>
+                <p>We retain personal information only for as long as necessary to provide laundry services and comply
+                  with applicable legal obligations. Active profile data and delivery addresses are maintained while
+                  your account is active. When you request account deletion, all personal data is permanently expunged
+                  within 30 days, except for statutory transaction invoices retained for up to 7 years in accordance
+                  with Indian tax and financial reporting laws.</p>
+
+                <h3>8. Your Rights &amp; Choices</h3>
+                <p>Under applicable data protection laws and Google Play policies, you have the right to:</p>
+                <ul>
+                  <li>Access, review, or update your personal account details within the app.</li>
+                  <li>Revoke device permissions (such as Location, Camera, or Notifications) at any time through your
+                    Android device settings.</li>
+                  <li>Request complete account and personal data deletion via our web page or in-app settings as
+                    detailed in our <a href="#delete-account">Account &amp; Data Deletion Policy</a> below.</li>
+                </ul>
+
+                <h3>9. Children's Privacy</h3>
+                <p>Bright &amp; White services and mobile applications are strictly intended for adults (aged 18 and
+                  older) who can enter into legally binding service contracts. We do not knowingly collect personal data
+                  from children under 13 years of age. If we become aware that a child has provided us with personal
+                  information, we will take immediate steps to delete it from our systems.</p>
+
+                <h3>10. Grievance Redressal Mechanism &amp; Officer</h3>
+                <p>In accordance with the Information Technology Act, 2000, and the Digital Personal Data Protection
+                  Act, 2023, the designated Grievance Officer for Bright &amp; White is:</p>
+                <p><strong>Grievance Officer:</strong> Bright &amp; White Customer &amp; Privacy Care</p>
+                <p><strong>Email:</strong> <a
+                    href="mailto:brightandwhiteofficial@gmail.com">brightandwhiteofficial@gmail.com</a></p>
+                <p><strong>Phone:</strong> +91 7680829790</p>
+                <p><strong>Physical Address:</strong> Plot 28, Sai Colony phase-2, Hayathnagar, Hyderabad, Ranga Reddy,
+                  Telangana 501505, India</p>
+                <p><em>Turnaround Time: All privacy grievances and data requests are acknowledged within 48 hours and
+                    resolved within 30 days.</em></p>
+
+                <h3>11. Changes to This Privacy Policy</h3>
+                <p>We may update this Privacy Policy periodically to reflect service enhancements or regulatory updates.
+                  Any changes will be posted on this page with an updated "Last Updated" date. Continued use of our
+                  application indicates acceptance of the updated policy.</p>
+
+                <h3>12. Backend &amp; API Infrastructure</h3>
+                <p>Official backend API runs securely at <a
+                    href="https://api.brightandwhite.in/">api.brightandwhite.in</a>.</p>
+              </div>
+            </details>
+
+            <!-- GOOGLE PLAY COMPLIANT ACCOUNT & DATA DELETION SECTION -->
+            <details class="legal-document" id="delete-account" open>
+              <summary>Account &amp; Data Deletion Request</summary>
+              <div class="legal-content">
+                <p class="last-updated">Last updated: 27 October 2026</p>
+                <div class="important-notice">
+                  <strong>Google Play Data Safety Notice:</strong> This page serves as the official Account and
+                  Associated Data Deletion URL for the <strong>Bright &amp; White</strong> mobile application. Users can
+                  submit an account and personal data deletion request directly from this web page without needing to
+                  install or access the mobile app.
+                </div>
+
+                <h3>1. App &amp; Developer Attribution</h3>
+                <p><strong>Application Name:</strong> Bright &amp; White (Android Package:
+                  <code>in.brightandwhite.app</code>)</p>
+                <p><strong>Developer / Organization:</strong> Bright &amp; White</p>
+                <p><strong>Official Website:</strong> <a href="https://brightandwhite.in/">brightandwhite.in</a></p>
+                <p><strong>Privacy &amp; Data Support Email:</strong> <a
+                    href="mailto:brightandwhiteofficial@gmail.com">brightandwhiteofficial@gmail.com</a></p>
+
+                <h3>2. Overview &amp; Deletion Commitment</h3>
+                <p>Bright &amp; White values your privacy and is committed to transparent data management. In accordance
+                  with Google Play's User Data and Account Deletion Policy, users of the Bright &amp; White mobile app
+                  and services have the right to permanently delete their account and associated personal information at
+                  any time.</p>
+                <p>You do not need an active app installation to request deletion. You may initiate deletion either
+                  directly through our web/email support desk or from within the application.</p>
+
+                <h3>3. Steps to Request Account &amp; Data Deletion</h3>
+
+                <div class="deletion-box">
+                  <h4>Option A: Direct Web / Email Request (No App Installation Needed)</h4>
+                  <p>If you have uninstalled the app, cannot access your device, or prefer to submit a direct request
+                    via the web, follow these steps:</p>
+                  <ol class="deletion-steps">
+                    <li>Click the deletion button below or compose an email to <a
+                        href="mailto:brightandwhiteofficial@gmail.com">brightandwhiteofficial@gmail.com</a>.</li>
+                    <li>Set the subject line to: <strong>Account and Data Deletion Request - Bright &amp;
+                        White</strong>.</li>
+                    <li>In the email body, specify:
+                      <ul>
+                        <li>Your registered <strong>10-digit mobile number</strong> (+91 XXXXXXXXXX).</li>
+                        <li>Your registered <strong>email address</strong> linked to the account.</li>
+                        <li>Your registered <strong>full name</strong>.</li>
+                      </ul>
+                    </li>
+                    <li><strong>Verification:</strong> To protect your account from unauthorized deletion, our support
+                      team will verify ownership (via a one-time verification SMS/OTP or confirmation link sent to your
+                      registered contact).</li>
+                    <li><strong>Processing:</strong> Upon verification, your account access will be revoked immediately
+                      and all eligible personal data will be purged within 30 days. You will receive a final
+                      confirmation email upon completion.</li>
+                  </ol>
+                  <a class="deletion-email-btn"
+                    href="mailto:brightandwhiteofficial@gmail.com?subject=Account%20and%20Data%20Deletion%20Request%20-%20Bright%20%26%20White&amp;body=Hello%20Bright%20%26%20White%20Support%20Team%2C%0A%0AI%20would%20like%20to%20request%20the%20permanent%20deletion%20of%20my%20Bright%20%26%20White%20account%20and%20all%20associated%20personal%20data.%0A%0AMy%20Registered%20Details%3A%0A-%20Full%20Name%3A%20%0A-%20Registered%20Mobile%20Number%3A%20%0A-%20Registered%20Email%20Address%3A%20%0A%0AThank%20you.">Submit
+                    Account Deletion Request via Email ↗</a>
+                </div>
+
+                <div class="deletion-box">
+                  <h4>Option B: In-App Request (Inside the Bright &amp; White Android App)</h4>
+                  <p>If you currently have the Bright &amp; White app installed on your phone:</p>
+                  <ol class="deletion-steps">
+                    <li>Open the <strong>Bright &amp; White</strong> app on your Android device and sign in.</li>
+                    <li>Navigate to your <strong>Profile / Account</strong> tab.</li>
+                    <li>Tap on <strong>Privacy &amp; Security</strong> (or <strong>Help &amp; Support</strong>).</li>
+                    <li>Select <strong>Request Account Deletion</strong>.</li>
+                    <li>Confirm your deletion request. Your session will be terminated and your deletion request will be
+                      processed immediately.</li>
+                  </ol>
+                </div>
+
+                <h3>4. Types of Data Deleted vs. Retained</h3>
+                <p>When your account deletion request is processed, our systems handle your data strictly according to
+                  the following schedule:</p>
+
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Data Category</th>
+                      <th>Specific Data Elements</th>
+                      <th>Action Taken</th>
+                      <th>Retention Period &amp; Legal Basis</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>Account Profile &amp; Identity</strong></td>
+                      <td>Full name, phone number, email address, password hash, avatar/profile image, customer ID.</td>
+                      <td><strong>Permanently Deleted</strong></td>
+                      <td>Erased from active databases within 30 calendar days following verification.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Saved Addresses &amp; Locations</strong></td>
+                      <td>Saved pickup &amp; delivery addresses, flat/door numbers, landmarks, GPS delivery coordinates.
+                      </td>
+                      <td><strong>Permanently Deleted</strong></td>
+                      <td>Erased from active databases within 30 calendar days following verification.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Device &amp; Authentication Tokens</strong></td>
+                      <td>Firebase FCM push notification tokens, active JWT session tokens, device fingerprint records.
+                      </td>
+                      <td><strong>Permanently Deleted</strong></td>
+                      <td>Revoked and erased immediately upon verification of deletion request.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Financial &amp; Order Transaction Records</strong></td>
+                      <td>Past completed laundry orders, service dates, payment receipts, GST tax invoices, Razorpay
+                        transaction IDs.</td>
+                      <td><strong>Retained in Dissociated Form</strong></td>
+                      <td>Retained for up to 7 years solely to comply with applicable statutory Indian tax laws (GST
+                        Act), financial audits, accounting standards, and consumer dispute recordkeeping. All personal
+                        profile links and addresses are dissociated.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Security &amp; Fraud Prevention Logs</strong></td>
+                      <td>Security incident logs, chargeback documentation, or unresolved dispute records (if any
+                        exist).</td>
+                      <td><strong>Retained for Statutory Period</strong></td>
+                      <td>Retained for up to 3 years from the date of the event to prevent financial abuse, enforce
+                        agreements, or resolve pending legal claims as permitted by applicable law.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Aggregated Metrics</strong></td>
+                      <td>De-identified service counts and anonymized operational analytics.</td>
+                      <td><strong>Retained Anonymously</strong></td>
+                      <td>Kept in permanently anonymized statistical format with no personal identifiable information
+                        (PII).</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <h3>5. Retention Periods &amp; Erasure Timelines</h3>
+                <ul>
+                  <li><strong>Immediate Revocation:</strong> As soon as your deletion request is verified, your account
+                    is deactivated, preventing any future logins, notifications, or order placements.</li>
+                  <li><strong>Active Database Erasure:</strong> All personal profile data, authentication credentials,
+                    and saved addresses are permanently removed from our active production databases within <strong>30
+                      calendar days</strong>.</li>
+                  <li><strong>Disaster Recovery Backups:</strong> Secure encrypted database backups are overwritten and
+                    expunged in the ordinary course of our backup rotation cycle, not exceeding <strong>90 calendar
+                      days</strong>.</li>
+                </ul>
+
+                <h3>6. Contact Us Regarding Your Data</h3>
+                <p>If you have any questions about this account deletion process or your data privacy rights, please
+                  reach out to us:</p>
+                <p><strong>Bright &amp; White Privacy Desk</strong></p>
+                <p>Email: <a href="mailto:brightandwhiteofficial@gmail.com">brightandwhiteofficial@gmail.com</a></p>
+                <p>Phone: 7680829790</p>
+                <p>Address: Plot 28, Sai Colony phase-2, Hayathnagar, Hyderabad, Ranga Reddy, Telangana 501505</p>
+              </div>
+            </details>
+
+            <details class="legal-document" id="terms">
+              <summary>Terms &amp; Conditions</summary>
+              <div class="legal-content">
+                <p class="last-updated">Last updated: 27 October 2026</p>
+                <h3>1. Acceptance of Terms</h3>
+                <p>These Terms &amp; Conditions constitute a legally binding agreement between you and <strong>Bright
+                    &amp; White</strong> regarding your access to and use of our mobile application (Package ID:
+                  <code>in.brightandwhite.app</code>), website at <a
+                    href="https://brightandwhite.in/">brightandwhite.in</a>, and professional laundry and garment-care
+                  services. By placing an order or registering an account, you agree to these terms.</p>
+
+                <h3>2. Services Provided</h3>
+                <p>Bright &amp; White provides laundry, washing, ironing, dry cleaning, and fabric care services as
+                  described within the application. Service availability, turnaround times, and prices are determined
+                  based on service location, operational capacity, garment type, and confirmed bookings.</p>
+
+                <h3>3. User Responsibilities &amp; Account Security</h3>
+                <p>When using our platform, you agree to:</p>
+                <ul>
+                  <li>Provide accurate, current contact details and address information for pickups and deliveries.</li>
+                  <li>Ensure safe and reasonable access for delivery personnel at the designated address.</li>
+                  <li>Maintain the confidentiality of your account authentication codes (OTPs) and notify us immediately
+                    of any unauthorized access.</li>
+                  <li>Check your garments prior to handing them over and remove all personal items (such as cash, keys,
+                    jewelry, pins, or electronic devices) from pockets.</li>
+                </ul>
+
+                <h3>4. Pricing, Estimates &amp; Billing</h3>
+                <p>All service prices, weight charges, per-piece rates, delivery fees, and applicable Goods and Services
+                  Tax (GST) are transparently displayed in the app prior to order confirmation. The final invoice
+                  reflects the verified garment count or weight measured at our professional processing facility.</p>
+
+                <h3>5. Payments</h3>
+                <p>We support secure online payments (UPI, credit/debit cards, net banking) via our certified payment
+                  gateway partner (Razorpay), as well as Cash on Delivery (COD) where available. Orders are marked
+                  confirmed upon successful gateway verification or pickup handover.</p>
+
+                <h3>6. Pickup &amp; Delivery Logistics</h3>
+                <p>We strive to adhere to scheduled pickup and delivery time windows. In cases of adverse weather,
+                  traffic disruptions, or unforeseen operational delays, our customer support team or delivery partner
+                  will contact you promptly to reschedule.</p>
+
+                <h3>7. Cancellation &amp; Refund Policy</h3>
+                <p>We maintain a transparent and fair cancellation and refund process:</p>
+                <ul>
+                  <li><strong>Free Cancellation:</strong> You may cancel any scheduled pickup free of charge at any time
+                    before the driver is dispatched to your address.</li>
+                  <li><strong>Cancellation After Dispatch:</strong> If cancelled after a driver has arrived at your
+                    location, a nominal trip convenience fee of ₹50 may apply.</li>
+                  <li><strong>Prepaid Order Refunds:</strong> If a prepaid booking is cancelled before pickup, a 100%
+                    refund is initiated immediately and credited to your original payment method within 5 to 7 business
+                    days per banking standards.</li>
+                  <li><strong>Quality Concerns:</strong> If you are unsatisfied with the cleaning quality of any item,
+                    notify our support team within 48 hours of delivery. We will arrange a complimentary inspection and
+                    re-wash where appropriate.</li>
+                </ul>
+
+                <h3>8. Garment Care &amp; Limitation of Liability</h3>
+                <p>We handle all garments with professional diligence and care. However, please note:</p>
+                <ul>
+                  <li>Customers must disclose special care instructions, delicate fabrics, color bleeding tendencies, or
+                    existing fabric defects.</li>
+                  <li>We are not responsible for natural wear and tear, color fading resulting from normal washing per
+                    manufacturer care tags, shrinkage of improperly labeled garments, or damage caused by items left in
+                    pockets.</li>
+                  <li>In the rare event of verified damage or loss attributable solely to our handling, compensation
+                    will be provided in accordance with our fair garment claim policy, capped at a maximum of 5 times
+                    the service fee for that item or fair depreciated value, subject to applicable Indian consumer
+                    protection laws.</li>
+                </ul>
+
+                <h3>9. Prohibited Conduct</h3>
+                <p>You agree not to misuse the platform, submit false bookings, attempt unauthorized access to server
+                  infrastructure, decompile the mobile application, or engage in abusive conduct toward delivery or
+                  customer support personnel.</p>
+
+                <h3>10. Dispute Resolution &amp; Governing Law</h3>
+                <p>These Terms &amp; Conditions are governed by the laws of India. Any legal dispute, controversy, or
+                  claim arising from or related to our services shall be subject to the exclusive jurisdiction of the
+                  competent courts in Hyderabad, Telangana, India.</p>
+
+                <h3>11. Customer Support &amp; Grievances</h3>
+                <p>For questions, order inquiries, or assistance, contact Bright &amp; White support:</p>
+                <p>Email: <a href="mailto:brightandwhiteofficial@gmail.com">brightandwhiteofficial@gmail.com</a> |
+                  Phone: +91 7680829790</p>
+                <p>Address: Plot 28, Sai Colony phase-2, Hayathnagar, Hyderabad, Ranga Reddy, Telangana 501505</p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <p>© <span id="currentYear"></span> Bright &amp; White. All rights reserved.</p>
+      <div class="footer-links">
+        <a href="#home">Home</a><a href="#app-features">App Features</a><a href="#services">Services</a><a
+          href="#privacy">Privacy Policy</a><a href="#terms">Terms &amp; Conditions</a><a href="#delete-account">Delete
+          Account</a><a href="https://play.google.com/store/apps/details?id=in.brightandwhite.app" target="_blank"
+          rel="noopener noreferrer">Download App</a><a href="https://api.brightandwhite.in/">API</a>
+      </div>
     </div>
-  </section>
-</main>
+  </footer>
 
-<footer>
-  <div class="container footer-inner">
-    <p>© <span id="currentYear"></span> Bright &amp; White. All rights reserved.</p>
-    <div class="footer-links">
-      <a href="#home">Home</a><a href="#services">Services</a><a href="#privacy">Privacy Policy</a><a href="#terms">Terms &amp; Conditions</a><a href="https://api.brightandwhite.in/">API</a>
-    </div>
-  </div>
-</footer>
+  <script>
+    const menuToggle = document.getElementById("menuToggle");
+    const navLinks = document.getElementById("navLinks");
 
-<script>
-const menuToggle = document.getElementById("menuToggle");
-const navLinks = document.getElementById("navLinks");
+    menuToggle.addEventListener("click", function () {
+      const isOpen = navLinks.classList.toggle("open");
+      menuToggle.setAttribute("aria-expanded", String(isOpen));
+      menuToggle.setAttribute("aria-label", isOpen ? "Close navigation menu" : "Open navigation menu");
+      menuToggle.textContent = isOpen ? "×" : "☰";
+    });
 
-menuToggle.addEventListener("click", function () {
-  const isOpen = navLinks.classList.toggle("open");
-  menuToggle.setAttribute("aria-expanded", String(isOpen));
-  menuToggle.setAttribute("aria-label", isOpen ? "Close navigation menu" : "Open navigation menu");
-  menuToggle.textContent = isOpen ? "×" : "☰";
-});
+    navLinks.querySelectorAll("a").forEach(function (link) {
+      link.addEventListener("click", function () {
+        navLinks.classList.remove("open");
+        menuToggle.setAttribute("aria-expanded", "false");
+        menuToggle.setAttribute("aria-label", "Open navigation menu");
+        menuToggle.textContent = "☰";
+      });
+    });
 
-navLinks.querySelectorAll("a").forEach(function (link) {
-  link.addEventListener("click", function () {
-    navLinks.classList.remove("open");
-    menuToggle.setAttribute("aria-expanded", "false");
-    menuToggle.setAttribute("aria-label", "Open navigation menu");
-    menuToggle.textContent = "☰";
-  });
-});
+    document.getElementById("currentYear").textContent = new Date().getFullYear();
 
-document.getElementById("currentYear").textContent = new Date().getFullYear();
-</script>
+    // Automatically expand details element if targeted via URL hash
+    function expandTargetDetails() {
+      const hash = window.location.hash;
+      if (hash) {
+        const target = document.querySelector(hash);
+        if (target && target.tagName === "DETAILS") {
+          target.open = true;
+        }
+      }
+    }
+    window.addEventListener("hashchange", expandTargetDetails);
+    window.addEventListener("DOMContentLoaded", expandTargetDetails);
+    expandTargetDetails();
+  </script>
 </body>
+
 </html>

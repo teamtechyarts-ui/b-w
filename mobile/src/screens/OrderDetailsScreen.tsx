@@ -315,27 +315,6 @@ export default function OrderDetailsScreen({
     [accessToken, orderId, checkStatusTransition],
   );
 
-  useOrderRealtime(
-    orderId,
-    useCallback(
-      (event: RealtimeEventPayload) => {
-        // Bump sequence counter so in-flight background requests started BEFORE this real-time event
-        // cannot overwrite the freshly received state
-        requestSeqRef.current += 1;
-
-        const nextStatus = event.status || (event as any).data?.current_status || (event as any).data?.status;
-        if (nextStatus) {
-          checkStatusTransition(nextStatus);
-          setOrder(prev => (prev ? {...prev, current_status: nextStatus as any} : prev));
-        }
-        setOtpError(null);
-        loadDetails(true, true);
-      },
-      [loadDetails, checkStatusTransition],
-    ),
-    accessToken,
-  );
-
   useEffect(() => {
     loadDetails();
   }, [loadDetails]);
@@ -434,6 +413,31 @@ export default function OrderDetailsScreen({
     const interval = setInterval(loadTracking, 30_000);
     return () => clearInterval(interval);
   }, [liveLocationEnabled, loadTracking]);
+
+  useOrderRealtime(
+    orderId,
+    useCallback(
+      (event: RealtimeEventPayload) => {
+        // Bump sequence counter so in-flight background requests started BEFORE this real-time event
+        // cannot overwrite the freshly received state
+        requestSeqRef.current += 1;
+
+        const nextStatus =
+          event.status ||
+          (event as any).data?.current_status ||
+          (event as any).data?.status;
+        if (nextStatus) {
+          checkStatusTransition(nextStatus);
+          setOrder(prev => (prev ? {...prev, current_status: nextStatus as any} : prev));
+        }
+        setOtpError(null);
+        loadDetails(true, true);
+        loadTracking();
+      },
+      [loadDetails, loadTracking, checkStatusTransition],
+    ),
+    accessToken,
+  );
 
   useEffect(() => {
     if (customerOtp && customerOtp.otpType !== otpType) {

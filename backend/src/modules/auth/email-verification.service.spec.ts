@@ -1,4 +1,4 @@
-import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { MailService } from '../mail/mail.service';
@@ -120,17 +120,10 @@ describe('EmailVerificationService', () => {
         }),
         auth: {
           admin: {
-            generateLink: jest.fn(async ({ email }: { email: string }) => {
-              if (email === unverifiedEmail) {
-                return {
-                  data: {
-                    user: userStorage.get(unverifiedUserId),
-                  },
-                  error: null,
-                };
-              }
-              return { data: null, error: { message: 'User not found' } };
-            }),
+            listUsers: jest.fn(async () => ({
+              data: { users: Array.from(userStorage.values()) },
+              error: null,
+            })),
             getUserById: jest.fn(async (userId: string) => {
               const u = userStorage.get(userId);
               return { data: { user: u }, error: null };
@@ -214,12 +207,12 @@ describe('EmailVerificationService', () => {
   });
 
   describe('resendVerificationOtp', () => {
-    it('enforces a 60-second cooldown on resending email verification OTP', async () => {
+    it('enforces a 60-second cooldown on resending email verification OTP with 429 Too Many Requests', async () => {
       await service.issueAndSendVerificationOtp(unverifiedUserId, unverifiedEmail);
 
-      await expect(service.resendVerificationOtp(unverifiedEmail)).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(service.resendVerificationOtp(unverifiedEmail)).rejects.toMatchObject({
+        status: HttpStatus.TOO_MANY_REQUESTS,
+      });
     });
 
     it('invalidates superseded OTPs when a new OTP is resent after cooldown', async () => {
@@ -251,11 +244,12 @@ describe('EmailVerificationService', () => {
       expect(mailServiceMock.sendEmailVerificationOtp).not.toHaveBeenCalled();
     });
 
-    it('does not send verification OTP if account is already confirmed', async () => {
+    it('throws 400 BadRequestException when account is already confirmed', async () => {
       userStorage.get(unverifiedUserId).email_confirmed_at = new Date().toISOString();
 
-      const res = await service.resendVerificationOtp(unverifiedEmail);
-      expect(res.message).toContain('If the account is pending verification');
+      await expect(service.resendVerificationOtp(unverifiedEmail)).rejects.toThrow(
+        new BadRequestException('This email is already verified. Please sign in.'),
+      );
       expect(mailServiceMock.sendEmailVerificationOtp).not.toHaveBeenCalled();
     });
   });

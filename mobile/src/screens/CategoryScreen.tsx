@@ -1,7 +1,8 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   FlatList,
   Modal,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -12,9 +13,14 @@ import {
 import {SafeAreaView} from 'react-native-safe-area-context';
 
 import AppIcon, {IconName} from '../components/AppIcon';
+import {FontAwesomeIcon} from '@fortawesome/react-native-fontawesome';
+import {faCartShopping} from '@fortawesome/free-solid-svg-icons';
 import StateView from '../components/StateView';
 import {borderRadius, colors, shadows, spacing, typography} from '../theme/designSystem';
 import {getCategoryIconName} from '../utils/categoryIconMapping';
+import {isMalformedCategoryName} from '../utils/categoryQuality';
+
+export const ALL_SERVICES_CATEGORY = 'All Services';
 
 type ServiceItem = {
   id: string;
@@ -30,6 +36,7 @@ type ServiceItem = {
 type CategoryScreenProps = {
   categoryName: string;
   services: ServiceItem[];
+  categories?: string[];
   cartItemCount: number;
   cartSubtotal: number;
   servicesLoading?: boolean;
@@ -50,6 +57,8 @@ function formatMoney(value: number) {
 
 function categoryDescription(name: string) {
   switch (name) {
+    case ALL_SERVICES_CATEGORY:
+      return 'Browse and add garments across all active categories';
     case 'Wash & Fold':
       return 'Everyday laundry washed, dried, and neatly folded';
     case 'Wash & Steam Iron':
@@ -76,6 +85,7 @@ function categoryDescription(name: string) {
 export default function CategoryScreen({
   categoryName,
   services,
+  categories,
   cartItemCount,
   cartSubtotal,
   servicesLoading = false,
@@ -86,18 +96,52 @@ export default function CategoryScreen({
   onOpenCart,
   onUpdateQuantity,
 }: CategoryScreenProps) {
+  const [activeCategory, setActiveCategory] = useState(categoryName);
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectionItem, setInspectionItem] = useState<ServiceItem | null>(null);
 
+  useEffect(() => {
+    setActiveCategory(categoryName);
+  }, [categoryName]);
+
+  const categoryTabs = useMemo(() => {
+    const sourceNames =
+      categories && categories.length > 0
+        ? categories
+        : services.map(s => s.categoryName || '').filter(Boolean);
+    const unique = Array.from(
+      new Set(
+        sourceNames.filter(
+          name => name && name !== ALL_SERVICES_CATEGORY && !isMalformedCategoryName(name),
+        ),
+      ),
+    );
+    if (
+      activeCategory &&
+      activeCategory !== ALL_SERVICES_CATEGORY &&
+      !unique.includes(activeCategory)
+    ) {
+      unique.unshift(activeCategory);
+    }
+    return [ALL_SERVICES_CATEGORY, ...unique];
+  }, [categories, services, activeCategory]);
+
   const filteredServices = useMemo(() => {
+    const byCategory =
+      activeCategory === ALL_SERVICES_CATEGORY
+        ? services
+        : services.filter(s => s.categoryName === activeCategory);
     const query = searchQuery.trim().toLowerCase();
-    if (!query) return services;
-    return services.filter(
+    if (!query) return byCategory;
+    return byCategory.filter(
       s =>
         s.name.toLowerCase().includes(query) ||
-        (s.description && s.description.toLowerCase().includes(query)),
+        (s.description && s.description.toLowerCase().includes(query)) ||
+        (activeCategory === ALL_SERVICES_CATEGORY &&
+          s.categoryName &&
+          s.categoryName.toLowerCase().includes(query)),
     );
-  }, [services, searchQuery]);
+  }, [services, activeCategory, searchQuery]);
 
   const renderServiceCard = ({item: service}: {item: ServiceItem}) => {
     const quantity = getQuantity(service.id);
@@ -111,6 +155,9 @@ export default function CategoryScreen({
             accessibilityLabel={`${service.name}, ₹${formatMoney(unitPrice)} per ${service.pricingUnit}. Tap for details.`}
             activeOpacity={0.7}
             onPress={() => setInspectionItem(service)}>
+            {activeCategory === ALL_SERVICES_CATEGORY && service.categoryName ? (
+              <Text style={styles.serviceCategoryTag}>{service.categoryName}</Text>
+            ) : null}
             <Text style={styles.serviceName}>{service.name}</Text>
             {service.description ? (
               <Text style={styles.serviceDesc} numberOfLines={2}>
@@ -176,7 +223,7 @@ export default function CategoryScreen({
           </TouchableOpacity>
 
           <Text style={styles.pageHeaderTitle} numberOfLines={1}>
-            {categoryName}
+            {activeCategory}
           </Text>
 
           <TouchableOpacity
@@ -184,7 +231,7 @@ export default function CategoryScreen({
             accessibilityRole="button"
             accessibilityLabel={`Cart with ${cartItemCount} items, total ₹${formatMoney(cartSubtotal)}`}
             onPress={onOpenCart}>
-            <AppIcon name="cart" size={20} color={colors.textPrimary} />
+            <FontAwesomeIcon icon={faCartShopping} size={19} color={colors.textPrimary} />
             {cartItemCount > 0 ? (
               <View style={styles.headerCartBadge}>
                 <Text style={styles.headerCartBadgeText}>{cartItemCount}</Text>
@@ -197,8 +244,16 @@ export default function CategoryScreen({
         <View style={styles.searchBarContainer}>
           <AppIcon name="search" size={16} color={colors.textMuted} />
           <TextInput
-            accessibilityLabel={`Search in ${categoryName}`}
-            placeholder={`Search in ${categoryName}...`}
+            accessibilityLabel={
+              activeCategory === ALL_SERVICES_CATEGORY
+                ? 'Search all services'
+                : `Search in ${activeCategory}`
+            }
+            placeholder={
+              activeCategory === ALL_SERVICES_CATEGORY
+                ? 'Search all services...'
+                : `Search in ${activeCategory}...`
+            }
             placeholderTextColor={colors.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -214,19 +269,52 @@ export default function CategoryScreen({
           ) : null}
         </View>
 
+        {/* Horizontal Category Tabs */}
+        {categoryTabs.length > 1 ? (
+          <View style={styles.categoryTabsWrapper}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.categoryTabsContent}>
+              {categoryTabs.map(tab => {
+                const isSelected = tab === activeCategory;
+                return (
+                  <TouchableOpacity
+                    key={tab}
+                    accessibilityRole="tab"
+                    accessibilityState={{selected: isSelected}}
+                    style={[
+                      styles.categoryTab,
+                      isSelected && styles.categoryTabActive,
+                    ]}
+                    onPress={() => setActiveCategory(tab)}>
+                    <Text
+                      style={[
+                        styles.categoryTabText,
+                        isSelected && styles.categoryTabTextActive,
+                      ]}>
+                      {tab}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
+
         {/* Category Hero Banner */}
         <View style={styles.categoryHero}>
           <View style={styles.heroIconBox}>
             <AppIcon
-              name={getCategoryIconName(categoryName)}
+              name={getCategoryIconName(activeCategory)}
               size={24}
               color={colors.primary}
-              accessibilityLabel={getCategoryIconName(categoryName)}
+              accessibilityLabel={getCategoryIconName(activeCategory)}
             />
           </View>
           <View style={styles.heroTextCol}>
-            <Text style={styles.heroTitle}>{categoryName}</Text>
-            <Text style={styles.heroSubtitle}>{categoryDescription(categoryName)}</Text>
+            <Text style={styles.heroTitle}>{activeCategory}</Text>
+            <Text style={styles.heroSubtitle}>{categoryDescription(activeCategory)}</Text>
           </View>
         </View>
 
@@ -265,7 +353,11 @@ export default function CategoryScreen({
                 type="empty"
                 icon="box"
                 title="No services available"
-                message="No services are currently available in this category."
+                message={
+                  activeCategory === ALL_SERVICES_CATEGORY
+                    ? 'No services are currently available.'
+                    : 'No services are currently available in this category.'
+                }
               />
             )
           }
@@ -426,6 +518,33 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     paddingVertical: 0,
   },
+  categoryTabsWrapper: {
+    marginBottom: spacing.md,
+  },
+  categoryTabsContent: {
+    gap: spacing.sm,
+    paddingRight: spacing.xs,
+  },
+  categoryTab: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  categoryTabActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  categoryTabText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  categoryTabTextActive: {
+    color: colors.textInverse,
+  },
   categoryHero: {
     backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
@@ -480,6 +599,12 @@ const styles = StyleSheet.create({
   cardInfoCol: {
     flex: 1,
     paddingRight: spacing.md,
+  },
+  serviceCategoryTag: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+    marginBottom: 2,
   },
   serviceName: {
     fontSize: 15,

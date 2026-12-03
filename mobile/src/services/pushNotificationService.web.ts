@@ -11,6 +11,35 @@ export type PushNotificationRegistrationState = {
 };
 
 export async function requestNotificationPermission(): Promise<boolean> {
+  if (typeof window !== 'undefined' && 'Notification' in window) {
+    if (Notification.permission === 'granted') {
+      return true;
+    }
+    if (Notification.permission !== 'denied') {
+      try {
+        const result = await Notification.requestPermission();
+        return result === 'granted';
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+export function showWebNotification(title: string, options?: NotificationOptions): boolean {
+  if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+    try {
+      new Notification(title, {
+        badge: '/icon.png',
+        icon: '/icon.png',
+        ...options,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
   return false;
 }
 

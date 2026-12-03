@@ -25,7 +25,7 @@ type AddressFormScreenProps = {
   saving: boolean;
   onBack: () => void;
   onChange: (form: AddressFormState) => void;
-  onChooseLocation: () => void;
+  onChooseLocation?: () => void;
   onSave: () => void;
 };
 
@@ -51,7 +51,6 @@ export default function AddressFormScreen({
   saving,
   onBack,
   onChange,
-  onChooseLocation,
   onSave,
 }: AddressFormScreenProps) {
   const [locating, setLocating] = useState(false);
@@ -230,6 +229,7 @@ export default function AddressFormScreen({
           style={styles.flex}
           contentContainerStyle={styles.formScroll}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}>
           <View style={styles.locationSection}>
             <View style={styles.locationSectionHeader}>
@@ -334,20 +334,6 @@ export default function AddressFormScreen({
                       Try Again
                     </Text>
                   </TouchableOpacity>
-
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel="Choose Location on Map"
-                    style={styles.unresolvedMapButton}
-                    disabled={locating || saving}
-                    onPress={() => {
-                      setShowPickerOptions(false);
-                      onChooseLocation();
-                    }}>
-                    <Text style={styles.unresolvedMapButtonText}>
-                      Choose Location on Map
-                    </Text>
-                  </TouchableOpacity>
                 </View>
 
                 <Text style={styles.unresolvedHelpText}>
@@ -416,32 +402,6 @@ export default function AddressFormScreen({
                       </Text>
                     </View>
                   )}
-                </TouchableOpacity>
-
-                <View style={styles.dividerRow}>
-                  <View style={styles.dividerLine} />
-                  <Text style={styles.dividerText}>or</Text>
-                  <View style={styles.dividerLine} />
-                </View>
-
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel="Choose Location on Map"
-                  style={[
-                    styles.mapPickerButton,
-                    (locating || saving) && styles.buttonDisabled,
-                  ]}
-                  disabled={locating || saving}
-                  onPress={() => {
-                    setShowPickerOptions(false);
-                    onChooseLocation();
-                  }}>
-                  <View style={styles.btnContentRow}>
-                    <AppIcon name="location" size={16} color={colors.textPrimary} />
-                    <Text style={styles.mapPickerButtonText}>
-                      Choose Location on Map
-                    </Text>
-                  </View>
                 </TouchableOpacity>
               </View>
             ) : null}
@@ -757,19 +717,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
-  unresolvedMapButton: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: borderRadius.sm,
-  },
-  unresolvedMapButtonText: {
-    color: colors.textPrimary,
-    fontSize: 11,
-    fontWeight: '700',
-  },
   unresolvedHelpText: {
     fontSize: 11,
     color: colors.textMuted,
@@ -827,38 +774,6 @@ const styles = StyleSheet.create({
   },
   currentLocationButtonText: {
     color: colors.textInverse,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: spacing.md,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: colors.border,
-  },
-  dividerText: {
-    marginHorizontal: spacing.md,
-    fontSize: 11,
-    color: colors.textMuted,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-  },
-  mapPickerButton: {
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
-    borderColor: colors.borderStrong,
-    borderRadius: borderRadius.md,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 46,
-  },
-  mapPickerButtonText: {
-    color: colors.textPrimary,
     fontSize: 14,
     fontWeight: '700',
   },

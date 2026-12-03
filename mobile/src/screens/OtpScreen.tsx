@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
+import KeyboardAwareForm from '../components/KeyboardAwareForm';
 
 type OtpScreenProps = {
   phone: string;
@@ -31,7 +32,7 @@ export default function OtpScreen({
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
 
-      <View style={styles.content}>
+      <KeyboardAwareForm contentContainerStyle={styles.content}>
         <TouchableOpacity onPress={onBack}>
           <Text style={styles.back}>
             ← Back
@@ -70,7 +71,7 @@ export default function OtpScreen({
             </Text>
           )}
         </TouchableOpacity>
-      </View>
+      </KeyboardAwareForm>
     </SafeAreaView>
   );
 }

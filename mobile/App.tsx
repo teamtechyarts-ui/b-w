@@ -13,6 +13,7 @@ import {clearOrderAttempt, loadOrderAttempt, saveOrderAttempt} from './src/servi
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   StatusBar,
   StyleSheet,
   Text,
@@ -37,6 +38,8 @@ import {
   syncDeviceToken,
   unregisterDeviceToken,
 } from './src/services/pushNotificationService';
+import ErrorBoundary from './src/components/ErrorBoundary';
+import NotificationBanner from './src/components/NotificationBanner';
 
 import {
   createNativeStackNavigator,
@@ -255,6 +258,7 @@ export default function App() {
       });
     }
   }, [authenticated, accessToken, (profile as any)?.id]);
+
 
   /*
    * SERVICES
@@ -587,9 +591,10 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [hydrating, initialSessionResolved]);
 
+  const userRole = accountRoleFromProfile(profile);
   const unreadNotificationCount = useNotificationBadge(
     accessToken,
-    accountRoleFromProfile(profile),
+    userRole,
     (profile as any)?.id,
     authenticated,
   );
@@ -1381,11 +1386,20 @@ const useSelectedLocation =
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics} style={{flex: 1}}>
       <StatusBar barStyle="dark-content" {...({backgroundColor: '#FFFFFF', translucent: false} as any)} />
-      <NavigationContainer
+      <ErrorBoundary>
+        <NavigationContainer
         ref={
           navigationRef
         }
         onReady={flushPendingNavigation}
+        onStateChange={() => {
+          if (Platform.OS === 'web' && typeof document !== 'undefined') {
+            const active = document.activeElement as HTMLElement | null;
+            if (active && typeof active.blur === 'function' && active !== document.body) {
+              active.blur();
+            }
+          }
+        }}
         linking={linking}>
       {authenticated && accessToken && !accountRoleFromProfile(profile) ? (
         <Stack.Navigator key="unresolved" screenOptions={{headerShown: false}}>
@@ -1626,18 +1640,17 @@ const useSelectedLocation =
               const currentCategoryName =
                 route.params
                   .categoryName;
-              const catServices =
-                services.filter(
-                  s => s.categoryName === currentCategoryName,
-                );
               return (
                 <CategoryScreen
                   categoryName={
                     currentCategoryName
                   }
                   services={
-                    catServices
+                    services
                   }
+                  categories={categories.map(
+                    c => c.name,
+                  )}
                   servicesLoading={
                     servicesLoading
                   }
@@ -2305,6 +2318,12 @@ const useSelectedLocation =
         </Stack.Navigator>
       )}
     </NavigationContainer>
+    <NotificationBanner
+      accessToken={accessToken}
+      profileId={(profile as any)?.id}
+      role={userRole}
+    />
+    </ErrorBoundary>
     </SafeAreaProvider>
   );
 }

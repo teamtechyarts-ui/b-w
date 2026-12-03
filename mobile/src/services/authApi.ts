@@ -63,6 +63,23 @@ export async function refreshPhoneSession(
   );
 }
 
+export async function signInWithGoogleIdToken(
+  idToken: string,
+  nonce?: string,
+): Promise<AuthSessionResponse> {
+  return apiRequest<AuthSessionResponse>(
+    '/auth/google',
+    {
+      method: 'POST',
+      body: {
+        idToken,
+        ...(nonce ? {nonce} : {}),
+      },
+      retryAuthentication: false,
+    },
+  );
+}
+
 export function getAccessTokenFromVerification(
   response: VerifyOtpResponse,
 ): string | null {

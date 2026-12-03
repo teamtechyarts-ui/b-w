@@ -7,6 +7,7 @@ import { PhoneDto, VerifyPhoneOtpDto } from './dto/phone.dto';
 
 import { SignUpDto } from './dto/signup.dto';
 import { SignInDto } from './dto/signin.dto';
+import { GoogleSignInDto } from './dto/google-signin.dto';
 import { DriverSignInDto } from './dto/driver-signin.dto';
 import { FacilitySignInDto, StaffSignInDto } from './dto/facility-signin.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -51,6 +52,13 @@ export class AuthController {
   @Post('signin')
   signIn(@Body() dto: SignInDto) {
     return this.auth.signIn(dto.email, dto.password);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Post('google')
+  googleSignIn(@Body() dto: GoogleSignInDto) {
+    return this.auth.googleSignIn(dto.idToken, dto.nonce);
   }
 
   @Public()

@@ -1,4 +1,4 @@
-import {Alert, PermissionsAndroid, Platform} from 'react-native';
+import {PermissionsAndroid, Platform} from 'react-native';
 import {
   AuthorizationStatus,
   getInitialNotification,
@@ -17,6 +17,11 @@ import {
   registerDeviceToken,
 } from './notificationsApi';
 import {soundService} from './soundService';
+import {
+  displaySystemNotification,
+  getInitialSystemNotification,
+  addSystemNotificationTapListener,
+} from './systemNotification';
 
 export type PushNotificationRegistrationState = {
   token: string | null;
@@ -31,12 +36,24 @@ let isInitialized = false;
 let unsubscribeOnMessage: (() => void) | null = null;
 let unsubscribeOnTokenRefresh: (() => void) | null = null;
 let unsubscribeOnNotificationOpenedApp: (() => void) | null = null;
+let unsubscribeSystemNotificationTap: (() => void) | null = null;
 
 /**
  * Safely request notification permission across Android (including Android 13+) and iOS.
  */
 export async function requestNotificationPermission(): Promise<boolean> {
   if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      if (Notification.permission === 'granted') return true;
+      if (Notification.permission !== 'denied') {
+        try {
+          const res = await Notification.requestPermission();
+          return res === 'granted';
+        } catch {
+          return false;
+        }
+      }
+    }
     return false;
   }
 
@@ -142,23 +159,9 @@ export async function handleForegroundMessage(
     orderId: remoteMessage.data?.orderId as string,
   });
 
-  // Display user-friendly in-app alert for foreground notifications if body exists
-  if (title || body) {
-    Alert.alert(
-      title,
-      body,
-      [
-        {
-          text: 'View',
-          onPress: () => handleNotificationTap(remoteMessage),
-        },
-        {
-          text: 'Dismiss',
-          style: 'cancel',
-        },
-      ],
-      {cancelable: true},
-    );
+  // Display visible OS-level system notification in Android notification bar (no in-app alert dialogs)
+  if (Platform.OS === 'android' && (title || body)) {
+    displaySystemNotification(title, body, remoteMessage.data);
   }
 }
 
@@ -291,13 +294,31 @@ export function initializePushNotifications(
     },
   );
 
+  // 5. Native system tray notification tap on cold-start
+  if (Platform.OS === 'android') {
+    getInitialSystemNotification()
+      .then((initialData) => {
+        if (initialData) {
+          handleNotificationTap({ data: initialData } as any);
+        }
+      })
+      .catch(() => {});
+
+    // 6. Native system tray notification tap while app is running
+    unsubscribeSystemNotificationTap = addSystemNotificationTapListener((data) => {
+      handleNotificationTap({ data } as any);
+    });
+  }
+
   return () => {
     unsubscribeOnMessage?.();
     unsubscribeOnTokenRefresh?.();
     unsubscribeOnNotificationOpenedApp?.();
+    unsubscribeSystemNotificationTap?.();
     unsubscribeOnMessage = null;
     unsubscribeOnTokenRefresh = null;
     unsubscribeOnNotificationOpenedApp = null;
+    unsubscribeSystemNotificationTap = null;
     isInitialized = false;
   };
 }
@@ -324,7 +345,25 @@ export function resetPushNotificationServiceForTesting(): void {
   unsubscribeOnMessage?.();
   unsubscribeOnTokenRefresh?.();
   unsubscribeOnNotificationOpenedApp?.();
+  unsubscribeSystemNotificationTap?.();
   unsubscribeOnMessage = null;
   unsubscribeOnTokenRefresh = null;
   unsubscribeOnNotificationOpenedApp = null;
+  unsubscribeSystemNotificationTap = null;
+}
+
+export function showWebNotification(title: string, options?: any): boolean {
+  if (typeof window !== 'undefined' && 'Notification' in window && (window as any).Notification.permission === 'granted') {
+    try {
+      new (window as any).Notification(title, {
+        badge: '/icon.png',
+        icon: '/icon.png',
+        ...options,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }

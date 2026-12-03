@@ -65,6 +65,9 @@ export default defineConfig(({ mode }) => {
         'react-native-data-scanner': path.resolve(__dirname, 'src/web-shims/dataScanner.ts'),
         '@react-native-firebase/messaging': path.resolve(__dirname, 'src/web-shims/firebase.ts'),
         '@react-native-firebase/app': path.resolve(__dirname, 'src/web-shims/firebase.ts'),
+        '@react-native/assets-registry/registry': path.resolve(__dirname, 'src/web-shims/assetsRegistry.ts'),
+        '@fortawesome/react-native-fontawesome': path.resolve(__dirname, 'src/web-shims/fontAwesome.tsx'),
+        '@react-native-google-signin/google-signin': path.resolve(__dirname, 'src/web-shims/googleSignin.ts'),
       },
     },
     server: {

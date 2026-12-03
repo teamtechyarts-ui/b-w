@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Linking,
   StatusBar,
   StyleSheet,
   Text,
@@ -21,6 +22,11 @@ export default function WelcomeScreen({
   onOpenPrivacy,
 }: WelcomeScreenProps) {
   const [showPrivacy, setShowPrivacy] = React.useState(false);
+
+  const handleOpenDeveloper = () => {
+    Linking.openURL('https://techyarts.com/').catch(() => {});
+  };
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
@@ -59,6 +65,15 @@ export default function WelcomeScreen({
           onPress={() => onOpenPrivacy ? onOpenPrivacy() : setShowPrivacy(true)}
           style={styles.privacyButton}>
           <Text style={styles.privacyLink}>Privacy Policy</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="link"
+          accessibilityLabel="Developed by TechyArts"
+          onPress={handleOpenDeveloper}
+          style={styles.creditButton}>
+          <Text style={styles.creditText}>
+            Developed by <Text style={styles.creditLink}>TechyArts</Text>
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -124,7 +139,8 @@ const styles = StyleSheet.create({
 
   footerRow: {
     alignItems: 'center',
-    paddingBottom: 20,
+    paddingHorizontal: 20,
+    paddingBottom: 24,
     gap: 6,
   },
 
@@ -143,6 +159,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#6B7280',
+    textDecorationLine: 'underline',
+  },
+
+  creditButton: {
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+
+  creditText: {
+    textAlign: 'center',
+    fontSize: 12,
+    color: '#6B7280',
+  },
+
+  creditLink: {
+    fontWeight: '600',
+    color: '#111111',
     textDecorationLine: 'underline',
   },
 });

@@ -1,4 +1,4 @@
-import {Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards} from '@nestjs/common';
+import {Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards} from '@nestjs/common';
 import {IsBoolean, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min} from 'class-validator';
 import {Roles} from '../../common/decorators/roles.decorator';
 import {RolesGuard} from '../../common/guards/roles.guard';
@@ -42,9 +42,15 @@ export class AdminCatalogueController {
   @Patch('categories/:id') updateCategory(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() body: CategoryDto) {
     return this.catalogue.updateCategory(req.user.id, id, body);
   }
+  @Delete('categories/:id') deleteCategory(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.catalogue.deleteCategory(req.user.id, id);
+  }
   @Post('services') createService(@Req() req: any, @Body() body: ServiceDto) { return this.catalogue.createService(req.user.id, body); }
   @Patch('services/:id') updateService(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() body: ServiceDto) {
     return this.catalogue.updateService(req.user.id, id, body);
+  }
+  @Delete('services/:id') deleteService(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.catalogue.deleteService(req.user.id, id);
   }
   @Post('services/:id/prices') setPrice(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() body: PriceDto) {
     return this.catalogue.setPrice(req.user.id, id, body);

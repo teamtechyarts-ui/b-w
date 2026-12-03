@@ -24,6 +24,7 @@ import {
 import FacilityProcessingPanel from './FacilityProcessingPanel';
 import FacilityPackingPanel from './FacilityPackingPanel';
 import {useOrderRealtime} from '../hooks/useRealtime';
+import {ApiError} from '../services/api';
 
 type Props = {
   accessToken: string;
@@ -74,32 +75,47 @@ export default function FacilityVerificationScreen({
   const scrollViewRef = useRef<any>(null);
   const packingLayoutY = useRef<number>(0);
   const lock = useRef(false);
+  const inFlightLoadRef = useRef(false);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
   const detailRef = useRef<FacilityIntakeDetails | null>(null);
   detailRef.current = detail;
 
   const load = useCallback(
     async (isSilent = false) => {
+      if (!isMountedRef.current || inFlightLoadRef.current) {
+        return;
+      }
+      inFlightLoadRef.current = true;
       if (!isSilent && !detailRef.current) {
         setLoading(true);
       }
       setError('');
       try {
         const result = await getFacilityIntake(accessToken, orderId);
+        if (!isMountedRef.current) return;
         setDetail(result);
         if (result.orderStatus === 'received_at_facility' && !detailRef.current) {
           setEntries(initialEntries(result.items));
         }
       } catch (cause) {
+        if (!isMountedRef.current) return;
         if (!isSilent && !detailRef.current) {
           setDetail(null);
         }
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : 'Garment verification unavailable.',
-        );
+        let msg = 'Garment verification unavailable.';
+        if (cause instanceof ApiError && cause.status === 429) {
+          const retrySec = cause.retryAfterMs ? Math.ceil(cause.retryAfterMs / 1000) : 5;
+          msg = `Rate limit reached. Please wait ${retrySec}s before retrying.`;
+        } else if (cause instanceof Error) {
+          msg = cause.message;
+        }
+        setError(msg);
       } finally {
-        setLoading(false);
+        inFlightLoadRef.current = false;
+        if (isMountedRef.current) {
+          setLoading(false);
+        }
       }
     },
     [accessToken, orderId],
@@ -109,6 +125,7 @@ export default function FacilityVerificationScreen({
     orderId,
     useCallback(
       (event) => {
+        if (!isMountedRef.current) return;
         const nextStatus = event.status || (event as any).payload?.status;
         if (nextStatus) {
           setDetail(prev =>
@@ -120,7 +137,15 @@ export default function FacilityVerificationScreen({
               : prev,
           );
         }
-        load(true);
+        if (syncTimerRef.current) {
+          clearTimeout(syncTimerRef.current);
+          syncTimerRef.current = null;
+        }
+        syncTimerRef.current = setTimeout(() => {
+          if (isMountedRef.current) {
+            load(true);
+          }
+        }, 400);
       },
       [load],
     ),
@@ -129,7 +154,15 @@ export default function FacilityVerificationScreen({
   );
 
   useEffect(() => {
+    isMountedRef.current = true;
     load();
+    return () => {
+      isMountedRef.current = false;
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+    };
   }, [load]);
 
   const edit = (id: string, patch: Partial<Entry>) =>
@@ -191,11 +224,14 @@ export default function FacilityVerificationScreen({
       onChanged();
       await load();
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Unable to save garment verification.',
-      );
+      let msg = 'Unable to save garment verification.';
+      if (cause instanceof ApiError && cause.status === 429) {
+        const retrySec = cause.retryAfterMs ? Math.ceil(cause.retryAfterMs / 1000) : 5;
+        msg = `Rate limit reached. Please wait ${retrySec}s before retrying.`;
+      } else if (cause instanceof Error) {
+        msg = cause.message;
+      }
+      setError(msg);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -229,6 +265,22 @@ export default function FacilityVerificationScreen({
       setBusy(false);
     }
   };
+
+  const handlePackingChanged = useCallback(() => {
+    onChanged();
+    load(true);
+  }, [onChanged, load]);
+
+  const handleProcessingChanged = useCallback(
+    (isStatusChange?: boolean) => {
+      if (isStatusChange) {
+        onChanged();
+      }
+      load(true);
+      setPackingRefreshTrigger(t => t + 1);
+    },
+    [onChanged, load],
+  );
 
   const openCount =
     detail?.discrepancies.filter(item => item.status === 'open').length ?? 0;
@@ -540,10 +592,7 @@ export default function FacilityVerificationScreen({
                       orderId={orderId}
                       refreshTrigger={packingRefreshTrigger}
                       onReadiness={setPackingReady}
-                      onChanged={() => {
-                        onChanged();
-                        load(true);
-                      }}
+                      onChanged={handlePackingChanged}
                     />
                   </View>
                   <FacilityProcessingPanel
@@ -558,13 +607,7 @@ export default function FacilityVerificationScreen({
                         animated: true,
                       });
                     }}
-                    onChanged={(isStatusChange?: boolean) => {
-                      if (isStatusChange) {
-                        onChanged();
-                      }
-                      load(true);
-                      setPackingRefreshTrigger(t => t + 1);
-                    }}
+                    onChanged={handleProcessingChanged}
                   />
                 </>
               ) : null}

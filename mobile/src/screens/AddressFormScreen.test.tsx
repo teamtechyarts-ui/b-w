@@ -35,10 +35,11 @@ describe('AddressFormScreen Location UI States & Autofill Flow', () => {
     jest.clearAllMocks();
   });
 
-  it('1. renders the initial Pickup Location section with Use My Current Location and Map options', async () => {
+  it('1. renders the initial Pickup Location section with Use My Current Location and without Map option', async () => {
     const view = await render(<AddressFormScreen {...defaultProps} />);
     expect(view.getByText('Use My Current Location')).toBeTruthy();
-    expect(view.getByText('Choose Location on Map')).toBeTruthy();
+    expect(view.queryByText('Choose Location on Map')).toBeNull();
+    expect(view.queryByText('or')).toBeNull();
     expect(view.getByText('Pickup Location')).toBeTruthy();
     expect(view.queryByText('Location detected')).toBeNull();
   });
@@ -225,7 +226,7 @@ describe('AddressFormScreen Location UI States & Autofill Flow', () => {
       ).toBeTruthy();
       expect(view.getByText('Accuracy: ~137 m')).toBeTruthy();
       expect(view.getByText('Try Again')).toBeTruthy();
-      expect(view.getByText('Choose Location on Map')).toBeTruthy();
+      expect(view.queryByText('Choose Location on Map')).toBeNull();
       expect(view.getByText('You can also enter your address manually below.')).toBeTruthy();
     });
 
@@ -345,7 +346,8 @@ describe('AddressFormScreen Location UI States & Autofill Flow', () => {
     await fireEvent.press(view.getByText('Change Location'));
 
     expect(view.getByText('Use My Current Location')).toBeTruthy();
-    expect(view.getByText('Choose Location on Map')).toBeTruthy();
+    expect(view.queryByText('Choose Location on Map')).toBeNull();
+    expect(view.queryByText('or')).toBeNull();
 
     mockGetCurrentDeviceLocation.mockResolvedValueOnce({
       latitude: 17.3753,

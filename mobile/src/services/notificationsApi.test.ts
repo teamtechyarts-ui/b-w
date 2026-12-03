@@ -5,6 +5,7 @@ import {
   markNotificationRead,
   notificationOrderId,
   notificationOrderNumber,
+  resetNotificationsCacheForTest,
 } from './notificationsApi';
 
 jest.mock('./api', () => ({apiRequest: jest.fn()}));
@@ -13,6 +14,7 @@ const mockedApiRequest = apiRequest as jest.MockedFunction<typeof apiRequest>;
 describe('customer notifications api', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetNotificationsCacheForTest();
   });
 
   it('extracts order ID and order number accurately', () => {
@@ -83,5 +85,29 @@ describe('customer notifications api', () => {
     await expect(getNotifications('token')).rejects.toThrow(
       'Unable to load notifications',
     );
+  });
+
+  it('deduplicates concurrent and rapid repeated GET /notifications requests', async () => {
+    const list = [
+      {
+        id: 'notif-1',
+        title: 'Order update',
+        body: 'Ready',
+        data: null,
+        is_read: false,
+      },
+    ];
+    mockedApiRequest.mockResolvedValueOnce(list);
+    const [a, b, c] = await Promise.all([
+      getNotifications('token-dedup'),
+      getNotifications('token-dedup'),
+      getNotifications('token-dedup'),
+    ]);
+    const d = await getNotifications('token-dedup');
+    expect(a).toEqual(list);
+    expect(b).toEqual(list);
+    expect(c).toEqual(list);
+    expect(d).toEqual(list);
+    expect(mockedApiRequest).toHaveBeenCalledTimes(1);
   });
 });

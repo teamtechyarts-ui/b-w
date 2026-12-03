@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   forwardRef,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -110,45 +112,82 @@ export class EmailVerificationService {
     }
 
     // High-resilience fallback: Save to auth.users app_metadata
-    const { data: userRecord } = await this.supabase.admin.auth.admin.getUserById(challenge.userId);
-    if (userRecord?.user) {
-      const existingMeta = userRecord.user.app_metadata || {};
-      await this.supabase.admin.auth.admin.updateUserById(challenge.userId, {
+    const { data: userRecord, error: getUserErr } = await this.supabase.admin.auth.admin.getUserById(
+      challenge.userId,
+    );
+    if (getUserErr || !userRecord?.user) {
+      this.logger.error(
+        `Failed loading user ${challenge.userId} to save email verification challenge: ${getUserErr?.message || 'User not found'}`,
+      );
+      throw new ServiceUnavailableException(
+        'Unable to initialize email verification challenge right now. Please try again.',
+      );
+    }
+
+    const existingMeta = userRecord.user.app_metadata || {};
+    const { error: updateErr } = await this.supabase.admin.auth.admin.updateUserById(
+      challenge.userId,
+      {
         app_metadata: {
           ...existingMeta,
           email_verification_challenge: challenge,
         },
-      });
+      },
+    );
+    if (updateErr) {
+      this.logger.error(
+        `Failed saving email verification challenge to app_metadata for user ${challenge.userId}: ${updateErr.message}`,
+      );
+      throw new ServiceUnavailableException(
+        'Unable to store email verification challenge right now. Please try again.',
+      );
     }
   }
 
   private async updateChallenge(challenge: StoredEmailChallenge): Promise<void> {
     const useTable = await this.checkTableAvailable();
     if (useTable) {
-      try {
-        const { error } = await this.supabase.admin
-          .from('password_reset_challenges')
-          .update({
-            attempt_count: challenge.attemptCount,
-            consumed: challenge.consumed,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', challenge.id);
-        if (!error) return;
-      } catch (err: any) {
-        this.logger.warn(`Failed updating email challenge in table: ${err.message}.`);
-      }
+      const { error } = await this.supabase.admin
+        .from('password_reset_challenges')
+        .update({
+          attempt_count: challenge.attemptCount,
+          consumed: challenge.consumed,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', challenge.id);
+      if (!error) return;
+      this.logger.warn(`Failed updating email challenge in table: ${error.message}.`);
     }
 
-    const { data: userRecord } = await this.supabase.admin.auth.admin.getUserById(challenge.userId);
-    if (userRecord?.user) {
-      const existingMeta = userRecord.user.app_metadata || {};
-      await this.supabase.admin.auth.admin.updateUserById(challenge.userId, {
+    const { data: userRecord, error: getUserErr } = await this.supabase.admin.auth.admin.getUserById(
+      challenge.userId,
+    );
+    if (getUserErr || !userRecord?.user) {
+      this.logger.error(
+        `Failed loading user ${challenge.userId} to update email verification challenge: ${getUserErr?.message || 'User not found'}`,
+      );
+      throw new ServiceUnavailableException(
+        'Unable to update email verification challenge right now. Please try again.',
+      );
+    }
+
+    const existingMeta = userRecord.user.app_metadata || {};
+    const { error: updateErr } = await this.supabase.admin.auth.admin.updateUserById(
+      challenge.userId,
+      {
         app_metadata: {
           ...existingMeta,
           email_verification_challenge: challenge,
         },
-      });
+      },
+    );
+    if (updateErr) {
+      this.logger.error(
+        `Failed updating email verification challenge in app_metadata for user ${challenge.userId}: ${updateErr.message}`,
+      );
+      throw new ServiceUnavailableException(
+        'Unable to update email verification challenge right now. Please try again.',
+      );
     }
   }
 
@@ -184,17 +223,13 @@ export class EmailVerificationService {
       }
     }
 
-    // Lookup through user metadata
-    try {
-      const user = await this.findUserByEmail(email);
-      if (user?.app_metadata?.email_verification_challenge) {
-        const c = user.app_metadata.email_verification_challenge as StoredEmailChallenge;
-        if (c.email === email && c.purpose === 'email_verification') {
-          return c;
-        }
+    // Lookup through user metadata (read-only; never swallow errors)
+    const user = await this.findUserByEmail(email);
+    if (user?.app_metadata?.email_verification_challenge) {
+      const c = user.app_metadata.email_verification_challenge as StoredEmailChallenge;
+      if (c.email === email && c.purpose === 'email_verification') {
+        return c;
       }
-    } catch {
-      // Suppress lookup errors
     }
 
     return null;
@@ -203,46 +238,27 @@ export class EmailVerificationService {
   private async findUserByEmail(email: string): Promise<any | null> {
     const normalizedEmail = email.trim().toLowerCase();
 
-    // 1. Try magiclink
-    try {
-      const { data: linkData, error: linkErr } = await this.supabase.admin.auth.admin.generateLink({
-        type: 'magiclink',
-        email: normalizedEmail,
+    // Strictly read-only paginated admin user lookup (never call generateLink, which can mutate confirmation state)
+    let page = 1;
+    const perPage = 100;
+    while (true) {
+      const { data: listData, error: listErr } = await this.supabase.admin.auth.admin.listUsers({
+        page,
+        perPage,
       });
-      if (!linkErr && linkData?.user) {
-        return linkData.user;
-      }
-    } catch {}
-
-    // 2. Try recovery
-    try {
-      const { data: linkData, error: linkErr } = await this.supabase.admin.auth.admin.generateLink({
-        type: 'recovery',
-        email: normalizedEmail,
-      });
-      if (!linkErr && linkData?.user) {
-        return linkData.user;
-      }
-    } catch {}
-
-    // 3. Fallback to admin user listing
-    try {
-      let page = 1;
-      const perPage = 100;
-      while (true) {
-        const { data: listData, error: listErr } = await this.supabase.admin.auth.admin.listUsers({
-          page,
-          perPage,
-        });
-        if (listErr || !listData?.users || listData.users.length === 0) break;
-        const match = listData.users.find(
-          (u: any) => u.email?.trim().toLowerCase() === normalizedEmail,
+      if (listErr) {
+        this.logger.error(`Failed looking up user by email: ${listErr.message}`);
+        throw new ServiceUnavailableException(
+          'Unable to verify account status right now. Please try again.',
         );
-        if (match) return match;
-        if (listData.users.length < perPage) break;
-        page++;
       }
-    } catch {}
+      const users = listData?.users ?? [];
+      if (users.length === 0) break;
+      const match = users.find((u: any) => u.email?.trim().toLowerCase() === normalizedEmail);
+      if (match) return match;
+      if (users.length < perPage) break;
+      page++;
+    }
 
     return null;
   }
@@ -339,13 +355,14 @@ export class EmailVerificationService {
       const now = Date.now();
       if (now < resendAvailableTime) {
         const remainingSeconds = Math.ceil((resendAvailableTime - now) / 1000);
-        throw new BadRequestException(
+        throw new HttpException(
           `Please wait ${remainingSeconds} seconds before requesting a new code.`,
+          HttpStatus.TOO_MANY_REQUESTS,
         );
       }
     }
 
-    // Look up user via authoritative helper
+    // Look up user via authoritative read-only helper
     const userRecord = await this.findUserByEmail(normalizedEmail);
 
     if (!userRecord) {
@@ -353,9 +370,9 @@ export class EmailVerificationService {
       return genericResponse;
     }
 
-    // If user is already verified, do not send verification codes
+    // If user is already verified, surface clear message instead of silently returning generic success
     if (userRecord.email_confirmed_at) {
-      return genericResponse;
+      throw new BadRequestException('This email is already verified. Please sign in.');
     }
 
     await this.issueAndSendVerificationOtp(userRecord.id, normalizedEmail);

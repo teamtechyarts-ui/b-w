@@ -124,12 +124,17 @@ export function useNotificationBadge(
     }
   }, []);
 
-  // Customer channel subscription
+  const isFacility = role === 'facility_employee' || role === 'manager' || role === 'facility_operator';
+  const isDriver = role === 'driver';
+  const isAdmin = role === 'admin';
+  const isCustomer = !isFacility && !isDriver && !isAdmin;
+
+  // Dedicated user profile channel subscription
   useCustomerRealtime(
     profileId,
     handleRealtimeNotification,
     accessToken,
-    enabled && Boolean(accessToken) && role !== 'driver' && role !== 'facility_operator',
+    enabled && Boolean(accessToken) && isCustomer,
   );
 
   // Driver channel subscription
@@ -137,7 +142,7 @@ export function useNotificationBadge(
     profileId,
     handleRealtimeNotification,
     accessToken,
-    enabled && Boolean(accessToken) && role === 'driver',
+    enabled && Boolean(accessToken) && isDriver,
   );
 
   // Facility channel subscription
@@ -145,14 +150,14 @@ export function useNotificationBadge(
     profileId,
     handleRealtimeNotification,
     accessToken,
-    enabled && Boolean(accessToken) && role === 'facility_operator',
+    enabled && Boolean(accessToken) && isFacility,
   );
 
   // Admin channel subscription
   useAdminRealtime(
     handleRealtimeNotification,
     accessToken,
-    enabled && Boolean(accessToken) && role === 'admin',
+    enabled && Boolean(accessToken) && isAdmin,
   );
 
   return unreadCount;

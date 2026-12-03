@@ -1,9 +1,21 @@
-import {BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException} from '@nestjs/common';
+import {BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException} from '@nestjs/common';
 import {SupabaseService} from '../supabase/supabase.service';
 import {PaymentsService} from '../payments/payments.service';
 
+const isSchemaOrInfraError = (error: any): boolean => {
+  const code = String(error?.code ?? '');
+  return (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    code === '42703' ||
+    code.startsWith('08') ||
+    code.startsWith('57')
+  );
+};
+
 @Injectable()
 export class AdminIssuesService {
+  private readonly logger = new Logger(AdminIssuesService.name);
   constructor(private readonly supabase: SupabaseService, private readonly payments: PaymentsService) {}
   private get db() { return this.supabase.admin; }
   private notes(value: string) {
@@ -28,7 +40,16 @@ export class AdminIssuesService {
       this.db.from('orders').select('id,order_number,current_status,updated_at').eq('current_status', 'cancelled')
         .order('updated_at', {ascending: false}).limit(100),
     ]);
-    if (claims.error || refunds.error || cancellations.error) throw new BadRequestException('Unable to load customer issues');
+    const firstError = claims.error || refunds.error || cancellations.error;
+    if (firstError) {
+      this.logger.error(
+        `Unable to load customer issues (${firstError.code ?? 'UNKNOWN'}): ${firstError.message ?? JSON.stringify(firstError)}`,
+      );
+      if (isSchemaOrInfraError(firstError)) {
+        throw new ServiceUnavailableException('Customer issues data is temporarily unavailable');
+      }
+      throw new BadRequestException('Unable to load customer issues');
+    }
     
     const mappedRefunds = (refunds.data ?? []).map((r: any) => {
       const orderId = r.payment_orders?.order_id || r.payment_transactions?.order_id || null;

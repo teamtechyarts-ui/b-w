@@ -11,6 +11,7 @@ import {
 import {SafeAreaView} from 'react-native-safe-area-context';
 import BrandLogo from '../components/BrandLogo';
 import PasswordInput from '../components/PasswordInput';
+import KeyboardAwareForm from '../components/KeyboardAwareForm';
 import { resetPassword } from '../services/authApi';
 
 type ResetPasswordScreenProps = {
@@ -152,7 +153,7 @@ export default function ResetPasswordScreen({
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
-      <ScrollView
+      <KeyboardAwareForm
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled">
         <TouchableOpacity
@@ -253,7 +254,7 @@ export default function ResetPasswordScreen({
             </View>
           </View>
         )}
-      </ScrollView>
+      </KeyboardAwareForm>
     </SafeAreaView>
   );
 }

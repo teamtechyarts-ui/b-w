@@ -9,14 +9,33 @@ export function navigateSafely<RouteName extends keyof RootStackParamList>(
   name: RouteName,
   params?: RootStackParamList[RouteName],
 ): void {
-  if (navigationRef.isReady()) {
-    (navigationRef.navigate as any)(name, params);
-  } else {
-    pendingNavigation = () => {
+  const perform = () => {
+    try {
       if (navigationRef.isReady()) {
         (navigationRef.navigate as any)(name, params);
       }
-    };
+    } catch (err) {
+      console.warn(`[navigateSafely] Route '${String(name)}' not available in active navigator:`, err);
+    }
+  };
+
+  if (navigationRef.isReady()) {
+    perform();
+  } else {
+    pendingNavigation = perform;
+  }
+}
+
+export function goBackSafely(fallback?: () => void): void {
+  try {
+    if (navigationRef.isReady() && navigationRef.canGoBack()) {
+      navigationRef.goBack();
+    } else if (fallback) {
+      fallback();
+    }
+  } catch (err) {
+    console.warn('[goBackSafely] Go back failed:', err);
+    if (fallback) fallback();
   }
 }
 

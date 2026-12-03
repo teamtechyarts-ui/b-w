@@ -25,6 +25,7 @@ import {
   unregisterDeviceToken,
 } from './pushNotificationService';
 import {soundService} from './soundService';
+import {displaySystemNotification} from './systemNotification';
 
 jest.mock('@react-native-firebase/messaging', () => {
   const getInitialNotification = jest.fn().mockResolvedValue(null);
@@ -70,6 +71,13 @@ jest.mock('./soundService', () => ({
   soundService: {
     playNotificationSound: jest.fn().mockReturnValue(true),
   },
+}));
+
+jest.mock('./systemNotification', () => ({
+  displaySystemNotification: jest.fn().mockResolvedValue(1001),
+  getInitialSystemNotification: jest.fn().mockResolvedValue(null),
+  areSystemNotificationsEnabled: jest.fn().mockResolvedValue(true),
+  addSystemNotificationTapListener: jest.fn().mockReturnValue(() => {}),
 }));
 
 describe('pushNotificationService', () => {
@@ -176,7 +184,7 @@ describe('pushNotificationService', () => {
   });
 
   describe('handleForegroundMessage', () => {
-    it('increments unread count, triggers chime, and shows in-app alert', async () => {
+    it('increments unread count, triggers chime, and displays system tray notification without in-app alert dialogs', async () => {
       await handleForegroundMessage({
         messageId: 'msg-123',
         notification: {
@@ -195,12 +203,15 @@ describe('pushNotificationService', () => {
         eventType: 'DISPATCHED',
         orderId: 'order-1',
       });
-      expect(Alert.alert).toHaveBeenCalledWith(
+      expect(displaySystemNotification).toHaveBeenCalledWith(
         'Order Dispatched',
         'Your clothes are on the way.',
-        expect.any(Array),
-        {cancelable: true},
+        {
+          orderId: 'order-1',
+          eventType: 'DISPATCHED',
+        },
       );
+      expect(Alert.alert).not.toHaveBeenCalled();
     });
   });
 

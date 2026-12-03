@@ -12,8 +12,10 @@ import {
 import {SafeAreaView} from 'react-native-safe-area-context';
 import BrandLogo from '../components/BrandLogo';
 import PasswordInput from '../components/PasswordInput';
+import KeyboardAwareForm from '../components/KeyboardAwareForm';
 import { ActionError, FieldError } from '../components/FormError';
 import { signInCustomer } from '../services/authApi';
+import { signInWithGoogle } from '../services/googleAuth';
 import type { AuthSessionResponse } from '../types/session';
 import PrivacyPolicyModal from '../components/PrivacyPolicyModal';
 
@@ -38,6 +40,7 @@ export default function LoginScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -99,10 +102,28 @@ export default function LoginScreen({
     }
   };
 
+  const handleGoogleSignIn = async () => {
+    if (loading || googleLoading) return;
+    clearErrors();
+    setGoogleLoading(true);
+    try {
+      const response = await signInWithGoogle();
+      if (response) {
+        onSessionEstablished(response);
+      }
+    } catch (err: any) {
+      setActionError(
+        err?.message || 'Unable to sign in with Google right now. Please try again.',
+      );
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
-      <ScrollView
+      <KeyboardAwareForm
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled">
         <TouchableOpacity
@@ -159,9 +180,9 @@ export default function LoginScreen({
 
           <TouchableOpacity
             accessibilityRole="button"
-            style={[styles.button, loading && styles.buttonDisabled]}
+            style={[styles.button, (loading || googleLoading) && styles.buttonDisabled]}
             onPress={handleSignIn}
-            disabled={loading}>
+            disabled={loading || googleLoading}>
             {loading ? (
               <View style={styles.loadingRow}>
                 <ActivityIndicator color="#FFFFFF" />
@@ -169,6 +190,33 @@ export default function LoginScreen({
               </View>
             ) : (
               <Text style={styles.buttonText}>Sign In</Text>
+            )}
+          </TouchableOpacity>
+
+          <View style={styles.orRow}>
+            <View style={styles.orLine} />
+            <Text style={styles.orText}>OR</Text>
+            <View style={styles.orLine} />
+          </View>
+
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Continue with Google"
+            style={[styles.googleButton, (loading || googleLoading) && styles.buttonDisabled]}
+            onPress={handleGoogleSignIn}
+            disabled={loading || googleLoading}>
+            {googleLoading ? (
+              <View style={styles.loadingRow}>
+                <ActivityIndicator color="#111111" />
+                <Text style={styles.googleButtonText}>Connecting Google...</Text>
+              </View>
+            ) : (
+              <View style={styles.googleButtonContent}>
+                <View style={styles.googleBadge}>
+                  <Text style={styles.googleBadgeText}>G</Text>
+                </View>
+                <Text style={styles.googleButtonText}>Continue with Google</Text>
+              </View>
             )}
           </TouchableOpacity>
           <ActionError error={actionError} />
@@ -208,7 +256,7 @@ export default function LoginScreen({
             </TouchableOpacity>
           </View>
         </View>
-      </ScrollView>
+      </KeyboardAwareForm>
       <PrivacyPolicyModal
         visible={showPrivacy}
         onClose={() => setShowPrivacy(false)}
@@ -327,6 +375,55 @@ const styles = StyleSheet.create({
   buttonText: {
     color: '#FFFFFF',
     fontSize: 17,
+    fontWeight: '600',
+  },
+  orRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 16,
+  },
+  orLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#E5E7EB',
+  },
+  orText: {
+    marginHorizontal: 12,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#6B7280',
+  },
+  googleButton: {
+    width: '100%',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+  },
+  googleButtonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  googleBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#F3F4F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  googleBadgeText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#111111',
+  },
+  googleButtonText: {
+    color: '#111111',
+    fontSize: 16,
     fontWeight: '600',
   },
   errorContainer: {

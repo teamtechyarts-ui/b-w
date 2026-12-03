@@ -1874,7 +1874,7 @@ export default function DriverJobDetailScreen({
 
       {/* Animated OTP Success Modal */}
       {otpSuccessData ? (
-        <View style={styles.successModalBackdrop} pointerEvents="auto">
+        <View style={[styles.successModalBackdrop, {pointerEvents: 'auto'}]}>
           <Animated.View
             style={[
               styles.successModalCard,

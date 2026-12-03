@@ -38,8 +38,8 @@ export class AdminCatalogueService {
   async overview() {
     const now = new Date().toISOString();
     const [categories, services, prices, policies, eligibility, packages, subscriptions, audit] = await Promise.all([
-      this.db.from('service_categories').select('id,name,description,is_active').order('name'),
-      this.db.from('services').select('id,category_id,name,description,pricing_unit,is_active').order('name'),
+      this.db.from('service_categories').select('id,name,description,is_active').is('deleted_at', null).order('name'),
+      this.db.from('services').select('id,category_id,name,description,pricing_unit,is_active').is('deleted_at', null).order('name'),
       this.db.from('service_prices').select('id,service_id,facility_id,price,effective_from,effective_to')
         .lte('effective_from', now).or(`effective_to.is.null,effective_to.gt.${now}`).order('effective_from', {ascending: false}),
       this.db.from('checkout_pricing_policies').select('id,pickup_delivery_fee,free_delivery_threshold,gst_rate_percent,minimum_order_amount,effective_from')
@@ -77,8 +77,8 @@ export class AdminCatalogueService {
 
     if (action === 'update_category') {
       const id = payload.id as string;
-      const { data: before } = await this.db.from('service_categories').select('*').eq('id', id).single();
-      if (!before) throw new NotFoundException('Category not found');
+      const { data: before } = await this.db.from('service_categories').select('*').eq('id', id).maybeSingle();
+      if (!before || before.deleted_at) throw new NotFoundException('Category not found');
       const updateObj: Record<string, any> = {};
       if (payload.name !== undefined) {
         const name = String(payload.name).trim();
@@ -91,7 +91,7 @@ export class AdminCatalogueService {
       if (payload.isActive !== undefined) {
         updateObj.is_active = Boolean(payload.isActive);
       }
-      const { data, error } = await this.db.from('service_categories').update(updateObj).eq('id', id).select('*').single();
+      const { data, error } = await this.db.from('service_categories').update(updateObj).eq('id', id).is('deleted_at', null).select('*').single();
       if (error || !data) throw new BadRequestException(error?.message ?? 'Failed to update category');
       await this.audit(actorId, 'update_category', id, before, data);
       return data;
@@ -117,15 +117,15 @@ export class AdminCatalogueService {
 
     if (action === 'update_service') {
       const id = payload.id as string;
-      const { data: before } = await this.db.from('services').select('*').eq('id', id).single();
-      if (!before) throw new NotFoundException('Service not found');
+      const { data: before } = await this.db.from('services').select('*').eq('id', id).maybeSingle();
+      if (!before || before.deleted_at) throw new NotFoundException('Service not found');
       const updateObj: Record<string, any> = {};
       if (payload.name !== undefined) updateObj.name = String(payload.name).trim();
       if (payload.pricingUnit !== undefined) updateObj.pricing_unit = String(payload.pricingUnit).trim();
       if (payload.description !== undefined) updateObj.description = typeof payload.description === 'string' ? payload.description.trim() || null : null;
       if (payload.categoryId !== undefined) updateObj.category_id = payload.categoryId ? String(payload.categoryId) : null;
       if (payload.isActive !== undefined) updateObj.is_active = Boolean(payload.isActive);
-      const { data, error } = await this.db.from('services').update(updateObj).eq('id', id).select('*').single();
+      const { data, error } = await this.db.from('services').update(updateObj).eq('id', id).is('deleted_at', null).select('*').single();
       if (error || !data) throw new BadRequestException(error?.message ?? 'Failed to update service');
       await this.audit(actorId, 'update_service', id, before, data);
       return data;
@@ -170,9 +170,110 @@ export class AdminCatalogueService {
   }
 
   createCategory(actor: string, input: CategoryInput) { return this.change(actor, 'create_category', input); }
-  updateCategory(actor: string, id: string, input: CategoryInput) { return this.change(actor, 'update_category', {...input, id}); }
+  updateCategory(actor: string, id: string, input: CategoryInput) {
+    return this.change(actor, 'update_category', {...input, id});
+  }
+  async deleteCategory(actor: string, id: string) {
+    await this.requireAdmin(actor);
+    const { data: before, error: fetchErr } = await this.db
+      .from('service_categories')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (fetchErr) throw new BadRequestException(fetchErr.message);
+    if (!before || before.deleted_at) throw new NotFoundException('Category not found');
+
+    const { data: assignedServices, error: svcErr } = await this.db
+      .from('services')
+      .select('id,is_active,deleted_at')
+      .eq('category_id', id);
+    if (svcErr) {
+      throw new BadRequestException('Unable to verify services assigned to this category');
+    }
+
+    const activeCount = (assignedServices ?? []).filter(
+      (row: any) => row.is_active && !row.deleted_at,
+    ).length;
+    if (activeCount > 0) {
+      throw new ConflictException(
+        `Cannot delete category while ${activeCount} active service${activeCount === 1 ? ' is' : 's are'} assigned to it.`,
+      );
+    }
+
+    const hasAnyReferencingServices = (assignedServices ?? []).length > 0;
+    if (!hasAnyReferencingServices) {
+      const { error: delErr } = await this.db
+        .from('service_categories')
+        .delete()
+        .eq('id', id);
+      if (delErr) throw new BadRequestException(delErr.message);
+      await this.audit(actor, 'delete_category', id, before, { deleted: true, deletionMode: 'physical' });
+      return { id, deleted: true, deletionMode: 'physical' as const };
+    }
+
+    const deletedAt = new Date().toISOString();
+    const { data: after, error: tombstoneErr } = await this.db
+      .from('service_categories')
+      .update({ is_active: false, deleted_at: deletedAt })
+      .eq('id', id)
+      .is('deleted_at', null)
+      .select('*')
+      .single();
+    if (tombstoneErr || !after) {
+      throw new BadRequestException(tombstoneErr?.message ?? 'Failed to delete category');
+    }
+    await this.audit(actor, 'delete_category', id, before, after);
+    return { id, deleted: true, deletionMode: 'tombstone' as const };
+  }
   createService(actor: string, input: ServiceInput) { return this.change(actor, 'create_service', input); }
   updateService(actor: string, id: string, input: ServiceInput) { return this.change(actor, 'update_service', {...input, id}); }
+  async deleteService(actor: string, id: string) {
+    await this.requireAdmin(actor);
+    const { data: before, error: fetchErr } = await this.db
+      .from('services')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (fetchErr) throw new BadRequestException(fetchErr.message);
+    if (!before || before.deleted_at) throw new NotFoundException('Service not found');
+
+    const [orderItemsRef, pkgLimitsRef, pkgUsageRef] = await Promise.all([
+      this.db.from('order_items').select('id', { count: 'exact', head: true }).eq('service_id', id),
+      this.db.from('package_service_limits').select('id', { count: 'exact', head: true }).eq('service_id', id),
+      this.db.from('package_usage').select('id', { count: 'exact', head: true }).eq('service_id', id),
+    ]);
+
+    if (orderItemsRef.error || pkgLimitsRef.error || pkgUsageRef.error) {
+      throw new BadRequestException('Unable to verify historical references for this service');
+    }
+
+    const totalRefs =
+      (orderItemsRef.count ?? 0) + (pkgLimitsRef.count ?? 0) + (pkgUsageRef.count ?? 0);
+
+    if (totalRefs === 0) {
+      const { error: delErr } = await this.db
+        .from('services')
+        .delete()
+        .eq('id', id);
+      if (delErr) throw new BadRequestException(delErr.message);
+      await this.audit(actor, 'delete_service', id, before, { deleted: true, deletionMode: 'physical' });
+      return { id, deleted: true, deletionMode: 'physical' as const };
+    }
+
+    const deletedAt = new Date().toISOString();
+    const { data: after, error: tombstoneErr } = await this.db
+      .from('services')
+      .update({ is_active: false, deleted_at: deletedAt })
+      .eq('id', id)
+      .is('deleted_at', null)
+      .select('*')
+      .single();
+    if (tombstoneErr || !after) {
+      throw new BadRequestException(tombstoneErr?.message ?? 'Failed to delete service');
+    }
+    await this.audit(actor, 'delete_service', id, before, after);
+    return { id, deleted: true, deletionMode: 'tombstone' as const };
+  }
   setPrice(actor: string, serviceId: string, input: {price: number; facilityId?: string | null}) {
     if (!Number.isFinite(input.price) || input.price < 0 || input.price > 9999999999.99 ||
       Math.abs(Math.round(input.price * 100) - input.price * 100) > 0.000001) throw new BadRequestException('Invalid service price');

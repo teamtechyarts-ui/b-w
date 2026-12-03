@@ -56,6 +56,10 @@ function fixture(failure?: string, active = true, accountRole?: string, facility
     data: { user, session },
     error: null,
   });
+  const signInWithIdToken = jest.fn().mockResolvedValue({
+    data: { user, session },
+    error: null,
+  });
   const resetPasswordForEmail = jest.fn().mockResolvedValue({
     data: {},
     error: null,
@@ -65,7 +69,7 @@ function fixture(failure?: string, active = true, accountRole?: string, facility
     error: null,
   });
   const createAuthClient = jest.fn(() => ({
-    auth: { verifyOtp, refreshSession, signUp, signInWithPassword, resetPasswordForEmail },
+    auth: { verifyOtp, refreshSession, signUp, signInWithPassword, signInWithIdToken, resetPasswordForEmail },
   }));
   const createUserClient = jest.fn(() => ({
     auth: { updateUser },
@@ -80,6 +84,7 @@ function fixture(failure?: string, active = true, accountRole?: string, facility
     refreshSession,
     signUp,
     signInWithPassword,
+    signInWithIdToken,
     resetPasswordForEmail,
     updateUser,
     session,
@@ -229,6 +234,13 @@ describe('AuthService provisioning', () => {
 
     it('signs in customer with valid credentials and establishes session', async () => {
       const f = fixture();
+      f.signInWithPassword.mockResolvedValueOnce({
+        data: {
+          user: { ...f.user, email: 'test@example.com', email_confirmed_at: '2026-01-01T00:00:00.000Z' },
+          session: f.session,
+        },
+        error: null,
+      });
       const result = await f.service.signIn('test@example.com', 'SecurePass123!');
       expect(f.createAuthClient).toHaveBeenCalledTimes(1);
       expect(f.signInWithPassword).toHaveBeenCalledWith({
@@ -257,6 +269,44 @@ describe('AuthService provisioning', () => {
       });
       await expect(f.service.signIn('test@example.com', 'Pass123!'))
         .rejects.toThrow('Please verify your email before signing in.');
+    });
+
+    it('rejects sign in when session is returned but email_confirmed_at is null (before calling ensureProfile)', async () => {
+      const f = fixture();
+      f.signInWithPassword.mockResolvedValueOnce({
+        data: {
+          user: { id: 'unverified-user', email: 'test@example.com', email_confirmed_at: null },
+          session: f.session,
+        },
+        error: null,
+      });
+      await expect(f.service.signIn('test@example.com', 'Pass123!'))
+        .rejects.toThrow('Please verify your email before signing in.');
+      expect(f.calls).toEqual([]);
+    });
+
+    it('rejects sign in when an unconsumed email_verification_challenge exists in app_metadata', async () => {
+      const f = fixture();
+      f.signInWithPassword.mockResolvedValueOnce({
+        data: {
+          user: {
+            id: 'pending-user',
+            email: 'test@example.com',
+            email_confirmed_at: '2026-01-01T00:00:00.000Z',
+            app_metadata: {
+              email_verification_challenge: {
+                purpose: 'email_verification',
+                consumed: false,
+              },
+            },
+          },
+          session: f.session,
+        },
+        error: null,
+      });
+      await expect(f.service.signIn('test@example.com', 'Pass123!'))
+        .rejects.toThrow('Please verify your email before signing in.');
+      expect(f.calls).toEqual([]);
     });
 
     it('handles forgot password request without exposing email existence', async () => {
@@ -628,6 +678,61 @@ describe('AuthService provisioning', () => {
       ).rejects.toThrow(ServiceUnavailableException);
 
       expect(db.auth.admin.deleteUser).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('googleSignIn', () => {
+    function makeFakeJwt(payload: Record<string, unknown>): string {
+      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+      const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+      return `${header}.${body}.sig`;
+    }
+
+    it('passes nonce to signInWithIdToken when the JWT payload contains a nonce claim', async () => {
+      const { service, signInWithIdToken } = fixture();
+      const token = makeFakeJwt({ sub: 'g-1', nonce: 'hashed-nonce-123' });
+
+      const result = await service.googleSignIn(token, 'raw-nonce-123');
+
+      expect(signInWithIdToken).toHaveBeenCalledWith({
+        provider: 'google',
+        token,
+        nonce: 'raw-nonce-123',
+      });
+      expect(result.session.access_token).toBe('test-access-token');
+    });
+
+    it('omits nonce when the JWT payload has no nonce claim', async () => {
+      const { service, signInWithIdToken } = fixture();
+      const token = makeFakeJwt({ sub: 'g-2' });
+
+      await service.googleSignIn(token, 'ignored-nonce');
+
+      expect(signInWithIdToken).toHaveBeenCalledWith({
+        provider: 'google',
+        token,
+      });
+    });
+
+    it('maps Supabase nonce verification errors to a clear UnauthorizedException', async () => {
+      const { service, signInWithIdToken } = fixture();
+      signInWithIdToken.mockResolvedValueOnce({
+        data: { user: null, session: null },
+        error: { message: 'Passed nonce and nonce in id_token should either both exist or not' },
+      });
+
+      await expect(service.googleSignIn(makeFakeJwt({ sub: 'g-3' }))).rejects.toThrow(
+        'Google Sign-In failed nonce verification. Please try again.',
+      );
+    });
+
+    it('rejects existing non-customer accounts (driver, admin, facility_employee) from Google Sign-In', async () => {
+      const { service } = fixture(undefined, true, 'driver');
+      const token = makeFakeJwt({ sub: 'g-driver' });
+
+      await expect(service.googleSignIn(token)).rejects.toThrow(
+        'Google Sign-In is only available for customer accounts. Staff and drivers must use Staff Login.',
+      );
     });
   });
 });

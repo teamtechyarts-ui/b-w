@@ -1,0 +1,220 @@
+{
+  "version": "1.0.0",
+  "phase": "3A.3",
+  "sourceProjectRef": "snvfpzjovkjjdslgmwjy",
+  "targetProjectRef": "ifnunfozygojtuiscrmd",
+  "targetUrl": "https://ifnunfozygojtuiscrmd.supabase.co",
+  "auth": {
+    "expectedUserCount": 54,
+    "preserveUuids": true,
+    "preferredMethod": "direct_postgres_auth_users_and_identities",
+    "fallbackMethod": "supabase_auth_admin_api_with_password_reset",
+    "triggerToCoordinate": "public.handle_new_user"
+  },
+  "approvedTablesInDependencyOrder": [
+    {
+      "table": "roles",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 5,
+      "columns": ["id", "code", "name", "description"]
+    },
+    {
+      "table": "permissions",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 8,
+      "columns": ["id", "code", "name", "description"]
+    },
+    {
+      "table": "role_permissions",
+      "primaryKey": ["role_id", "permission_id"],
+      "onConflict": "role_id,permission_id",
+      "expectedSourceCount": 0,
+      "columns": ["role_id", "permission_id"]
+    },
+    {
+      "table": "profiles",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 54,
+      "columns": ["id", "full_name", "phone", "avatar_path", "is_active", "created_at", "updated_at"],
+      "dependsOn": ["auth.users"]
+    },
+    {
+      "table": "profile_roles",
+      "primaryKey": ["profile_id", "role_id"],
+      "onConflict": "profile_id,role_id",
+      "expectedSourceCount": 24,
+      "columns": ["profile_id", "role_id"],
+      "dependsOn": ["profiles", "roles"]
+    },
+    {
+      "table": "facilities",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 1,
+      "columns": ["id", "name", "address", "latitude", "longitude", "location", "is_active", "created_at", "updated_at"],
+      "requiresExtension": "postgis"
+    },
+    {
+      "table": "facility_employees",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 1,
+      "columns": ["id", "facility_id", "profile_id", "employee_role", "is_active", "created_at"],
+      "dependsOn": ["facilities", "profiles"]
+    },
+    {
+      "table": "drivers",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 5,
+      "columns": [
+        "id", "profile_id", "is_available", "is_active", "max_concurrent_jobs",
+        "created_at", "updated_at", "is_online", "current_battery_level",
+        "heading", "speed_kmh", "last_location_updated_at"
+      ],
+      "dependsOn": ["profiles"]
+    },
+    {
+      "table": "service_categories",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 14,
+      "columns": ["id", "name", "description", "is_active", "deleted_at"]
+    },
+    {
+      "table": "services",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 137,
+      "columns": ["id", "category_id", "name", "description", "pricing_unit", "is_active", "created_at", "deleted_at"],
+      "dependsOn": ["service_categories"]
+    },
+    {
+      "table": "service_prices",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 266,
+      "columns": ["id", "service_id", "facility_id", "price", "effective_from", "effective_to"],
+      "dependsOn": ["services", "facilities"]
+    },
+    {
+      "table": "packages",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 0,
+      "columns": ["id", "name", "description", "monthly_price", "is_active", "price"]
+    },
+    {
+      "table": "package_services",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 0,
+      "columns": ["id", "package_id", "service_id", "usage_limit", "created_at"],
+      "dependsOn": ["packages", "services"]
+    },
+    {
+      "table": "package_service_limits",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 0,
+      "columns": ["id", "package_id", "service_id", "usage_limit"],
+      "dependsOn": ["packages", "services"]
+    },
+    {
+      "table": "checkout_pricing_policies",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 3,
+      "columns": ["id", "pickup_delivery_fee", "free_delivery_threshold", "gst_rate_percent", "effective_from", "created_by", "minimum_order_amount"],
+      "dependsOn": ["profiles"],
+      "category": "runtime_config"
+    },
+    {
+      "table": "order_status_transitions",
+      "primaryKey": ["from_status", "to_status"],
+      "onConflict": "from_status,to_status",
+      "expectedSourceCount": 44,
+      "columns": ["from_status", "to_status"],
+      "category": "runtime_seed"
+    },
+    {
+      "table": "app_version_configs",
+      "primaryKey": ["id"],
+      "onConflict": "id",
+      "expectedSourceCount": 2,
+      "columns": [
+        "id", "platform", "min_supported_version", "latest_version",
+        "is_force_update", "store_url", "update_title", "update_message",
+        "is_maintenance_mode", "maintenance_message", "created_at", "updated_at"
+      ],
+      "category": "runtime_config"
+    },
+    {
+      "table": "system_configurations",
+      "primaryKey": ["config_key"],
+      "onConflict": "config_key",
+      "expectedSourceCount": 5,
+      "filter": "is_secret=eq.false",
+      "columns": ["config_key", "config_value", "is_secret", "updated_by", "updated_at"],
+      "dependsOn": ["profiles"],
+      "category": "runtime_config_non_secret"
+    }
+  ],
+  "schemaOnlyEmptyTables": [
+    "notifications",
+    "notification_delivery_attempts",
+    "device_tokens",
+    "notification_preferences",
+    "worker_leases",
+    "customers",
+    "customer_addresses",
+    "orders",
+    "order_items",
+    "order_status_history",
+    "payment_orders",
+    "payment_transactions",
+    "payment_webhook_events",
+    "refund_requests",
+    "driver_assignments",
+    "customer_order_claims",
+    "admin_activity_logs",
+    "admin_catalogue_audit",
+    "admin_staff_action_audit"
+  ],
+  "excludedOperationalTables": [
+    "customers",
+    "customer_addresses",
+    "orders",
+    "order_items",
+    "order_status_history",
+    "payment_orders",
+    "payment_transactions",
+    "payment_webhook_events",
+    "refund_requests",
+    "driver_assignments",
+    "driver_live_locations",
+    "driver_location_history",
+    "driver_navigation_events",
+    "driver_trip_locations",
+    "customer_order_claims",
+    "customer_claim_photos",
+    "delivery_proofs",
+    "damage_reports",
+    "notifications",
+    "notification_delivery_attempts",
+    "device_tokens",
+    "notification_preferences",
+    "worker_leases"
+  ],
+  "storageBuckets": [
+    { "name": "customer-product-photos", "public": false, "copyObjects": false, "reason": "Excluded customer/order data; recreate empty private bucket" },
+    { "name": "facility-order-images", "public": false, "copyObjects": false, "reason": "Excluded order data; recreate empty private bucket" },
+    { "name": "delivery-proofs", "public": false, "copyObjects": false, "reason": "Excluded delivery history (2 source entries excluded); recreate empty private bucket" },
+    { "name": "damage-reports", "public": false, "copyObjects": false, "reason": "Excluded operational data; recreate empty private bucket" },
+    { "name": "driver-documents", "public": false, "copyObjects": true, "expectedObjects": 0, "reason": "Approved driver scope; 0 objects on source, recreate empty private bucket" },
+    { "name": "customer-claim-photos", "public": false, "copyObjects": false, "reason": "Excluded claim history (2 source entries excluded); recreate empty private bucket" }
+  ]
+}

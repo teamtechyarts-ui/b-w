@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import BrandLogo from '../components/BrandLogo';
 import PasswordInput from '../components/PasswordInput';
 import IndianMobileInput from '../components/IndianMobileInput';
+import KeyboardAwareForm, { KeyboardAwareFormRef } from '../components/KeyboardAwareForm';
 import { ActionError, FieldError } from '../components/FormError';
 import {
   resendEmailOtp,
@@ -20,6 +21,7 @@ import {
   signUpCustomer,
   verifyEmailOtp,
 } from '../services/authApi';
+import { signInWithGoogle } from '../services/googleAuth';
 import type { SignUpCustomerResponse } from '../services/authApi';
 import { toIndianE164, validateIndianMobile } from '../utils/indianMobile';
 import TermsAndConditionsModal from '../components/TermsAndConditionsModal';
@@ -61,6 +63,7 @@ export default function SignUpScreen({
 
   // Common UI states
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [fullNameError, setFullNameError] = useState('');
   const [emailError, setEmailError] = useState('');
   const [phoneError, setPhoneError] = useState('');
@@ -71,9 +74,19 @@ export default function SignUpScreen({
 
   const fullNameInputRef = useRef<any>(null);
   const emailInputRef = useRef<any>(null);
+  const phoneInputRef = useRef<any>(null);
   const passwordInputRef = useRef<any>(null);
   const confirmPasswordInputRef = useRef<any>(null);
   const otpInputRef = useRef<any>(null);
+
+  const formRef = useRef<KeyboardAwareFormRef>(null);
+  const contentWrapperYRef = useRef<number>(0);
+  const formYRef = useRef<number>(0);
+
+  const registerFormItem = (key: string, fieldY: number, height = 50) => {
+    const totalY = (contentWrapperYRef.current || 0) + (formYRef.current || 0) + fieldY;
+    formRef.current?.registerField(key, totalY, height);
+  };
 
   // 60-second cooldown timer
   useEffect(() => {
@@ -110,43 +123,52 @@ export default function SignUpScreen({
 
     if (!fullName.trim()) {
       setFullNameError('Please enter your full name');
+      formRef.current?.scrollToField('fullName');
       fullNameInputRef.current?.focus();
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) {
       setEmailError('Please enter a valid email address');
+      formRef.current?.scrollToField('email');
       emailInputRef.current?.focus();
       return;
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(cleanEmail)) {
       setEmailError('Please enter a valid email address');
+      formRef.current?.scrollToField('email');
       emailInputRef.current?.focus();
       return;
     }
     const phoneValidation = validateIndianMobile(phone);
     if (!phoneValidation.isValid) {
       setPhoneError(phoneValidation.error || 'Enter a valid 10-digit Indian mobile number.');
+      formRef.current?.scrollToField('phone');
+      phoneInputRef.current?.focus?.();
       return;
     }
     if (!password) {
       setPasswordError('Password is required');
+      formRef.current?.scrollToField('password');
       passwordInputRef.current?.focus();
       return;
     }
     if (password.length < 6) {
       setPasswordError('Password must be at least 6 characters long');
+      formRef.current?.scrollToField('password');
       passwordInputRef.current?.focus();
       return;
     }
     if (!confirmPassword) {
       setConfirmPasswordError('Please confirm your password');
+      formRef.current?.scrollToField('confirmPassword');
       confirmPasswordInputRef.current?.focus();
       return;
     }
     if (password !== confirmPassword) {
       setConfirmPasswordError('Passwords do not match');
+      formRef.current?.scrollToField('confirmPassword');
       confirmPasswordInputRef.current?.focus();
       return;
     }
@@ -202,6 +224,24 @@ export default function SignUpScreen({
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGoogleSignUp = async () => {
+    if (loading || googleLoading) return;
+    clearErrors();
+    setGoogleLoading(true);
+    try {
+      const response = await signInWithGoogle();
+      if (response) {
+        onSessionEstablished(response);
+      }
+    } catch (err: any) {
+      setActionError(
+        err?.message || 'Unable to sign in with Google right now. Please try again.',
+      );
+    } finally {
+      setGoogleLoading(false);
     }
   };
 
@@ -281,7 +321,8 @@ export default function SignUpScreen({
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
-      <ScrollView
+      <KeyboardAwareForm
+        ref={formRef}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled">
         {step !== 'SUCCESS' && (
@@ -298,98 +339,181 @@ export default function SignUpScreen({
 
         {/* STEP 1: REGISTRATION FORM */}
         {step === 'FORM' && (
-          <View style={styles.contentWrapper}>
+          <View
+            style={styles.contentWrapper}
+            onLayout={(e) => {
+              contentWrapperYRef.current = e.nativeEvent.layout.y;
+            }}>
             <Text style={styles.title}>Create Account</Text>
             <Text style={styles.subtitle}>
               Sign up for premium Bright & White laundry care
             </Text>
 
-            <View style={styles.form}>
-              <TextInput
-                ref={fullNameInputRef}
-                style={[styles.input, fullNameError ? styles.inputError : null]}
-                placeholder="Full Name"
-                placeholderTextColor="#888888"
-                value={fullName}
-                onChangeText={(text) => {
-                  setFullName(text);
-                  if (fullNameError) setFullNameError('');
-                  if (actionError) setActionError('');
-                }}
-                autoCapitalize="words"
-                onBlur={() => setFullName((prev) => prev.trim())}
-              />
-              <FieldError error={fullNameError} />
+            <View
+              style={styles.form}
+              onLayout={(e) => {
+                formYRef.current = e.nativeEvent.layout.y;
+              }}>
+              <View
+                onLayout={(e) =>
+                  registerFormItem('fullName', e.nativeEvent.layout.y, e.nativeEvent.layout.height)
+                }>
+                <TextInput
+                  ref={fullNameInputRef}
+                  style={[styles.input, fullNameError ? styles.inputError : null]}
+                  placeholder="Full Name"
+                  placeholderTextColor="#888888"
+                  value={fullName}
+                  onFocus={() => formRef.current?.onFieldFocus('fullName')}
+                  onChangeText={(text) => {
+                    setFullName(text);
+                    if (fullNameError) setFullNameError('');
+                    if (actionError) setActionError('');
+                  }}
+                  autoCapitalize="words"
+                  onBlur={() => setFullName((prev) => prev.trim())}
+                  returnKeyType="next"
+                  onSubmitEditing={() => emailInputRef.current?.focus()}
+                />
+                <FieldError error={fullNameError} />
+              </View>
 
-              <TextInput
-                ref={emailInputRef}
-                style={[styles.input, emailError ? styles.inputError : null]}
-                placeholder="Email"
-                placeholderTextColor="#888888"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                value={email}
-                onBlur={() => setEmail((prev) => prev.trim())}
-                onChangeText={(text) => {
-                  setEmail(text);
-                  if (emailError) setEmailError('');
-                  if (actionError) setActionError('');
-                }}
-              />
-              <FieldError error={emailError} />
+              <View
+                onLayout={(e) =>
+                  registerFormItem('email', e.nativeEvent.layout.y, e.nativeEvent.layout.height)
+                }>
+                <TextInput
+                  ref={emailInputRef}
+                  style={[styles.input, emailError ? styles.inputError : null]}
+                  placeholder="Email"
+                  placeholderTextColor="#888888"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={email}
+                  onFocus={() => formRef.current?.onFieldFocus('email')}
+                  onBlur={() => setEmail((prev) => prev.trim())}
+                  onChangeText={(text) => {
+                    setEmail(text);
+                    if (emailError) setEmailError('');
+                    if (actionError) setActionError('');
+                  }}
+                  returnKeyType="next"
+                  onSubmitEditing={() => phoneInputRef.current?.focus?.()}
+                />
+                <FieldError error={emailError} />
+              </View>
 
-              <IndianMobileInput
-                label=""
-                placeholder="Mobile Number"
-                value={phone}
-                error={phoneError}
-                accessibilityLabel="Mobile Number"
-                helperText=""
-                onChangeText={(localDigits) => {
-                  setPhone(localDigits);
-                  if (phoneError) setPhoneError('');
-                  if (actionError) setActionError('');
-                }}
-              />
+              <View
+                onLayout={(e) =>
+                  registerFormItem('phone', e.nativeEvent.layout.y, e.nativeEvent.layout.height)
+                }>
+                <IndianMobileInput
+                  ref={phoneInputRef}
+                  label=""
+                  placeholder="Mobile Number"
+                  value={phone}
+                  error={phoneError}
+                  accessibilityLabel="Mobile Number"
+                  helperText=""
+                  onFocus={() => formRef.current?.onFieldFocus('phone')}
+                  onChangeText={(localDigits) => {
+                    setPhone(localDigits);
+                    if (phoneError) setPhoneError('');
+                    if (actionError) setActionError('');
+                  }}
+                  returnKeyType="next"
+                  onSubmitEditing={() => passwordInputRef.current?.focus?.()}
+                />
+              </View>
 
-              <PasswordInput
-                placeholder="Password"
-                value={password}
-                onChangeText={(text) => {
-                  setPassword(text);
-                  if (passwordError) setPasswordError('');
-                  if (actionError) setActionError('');
-                }}
-              />
-              <FieldError error={passwordError} />
+              <View
+                onLayout={(e) =>
+                  registerFormItem('password', e.nativeEvent.layout.y, e.nativeEvent.layout.height)
+                }>
+                <PasswordInput
+                  ref={passwordInputRef}
+                  placeholder="Password"
+                  value={password}
+                  onFocus={() => formRef.current?.onFieldFocus('password')}
+                  onChangeText={(text) => {
+                    setPassword(text);
+                    if (passwordError) setPasswordError('');
+                    if (actionError) setActionError('');
+                  }}
+                  returnKeyType="next"
+                  onSubmitEditing={() => confirmPasswordInputRef.current?.focus?.()}
+                />
+                <FieldError error={passwordError} />
+              </View>
 
-              <PasswordInput
-                placeholder="Confirm Password"
-                value={confirmPassword}
-                onChangeText={(text) => {
-                  setConfirmPassword(text);
-                  if (confirmPasswordError) setConfirmPasswordError('');
-                  if (actionError) setActionError('');
-                }}
-              />
-              <FieldError error={confirmPasswordError} />
+              <View
+                onLayout={(e) =>
+                  registerFormItem('confirmPassword', e.nativeEvent.layout.y, e.nativeEvent.layout.height)
+                }>
+                <PasswordInput
+                  ref={confirmPasswordInputRef}
+                  placeholder="Confirm Password"
+                  value={confirmPassword}
+                  onFocus={() => formRef.current?.onFieldFocus('confirmPassword')}
+                  onChangeText={(text) => {
+                    setConfirmPassword(text);
+                    if (confirmPasswordError) setConfirmPasswordError('');
+                    if (actionError) setActionError('');
+                  }}
+                  returnKeyType="done"
+                  onSubmitEditing={handleSignUp}
+                />
+                <FieldError error={confirmPasswordError} />
+              </View>
 
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={[styles.button, loading && styles.buttonDisabled]}
-                onPress={handleSignUp}
-                disabled={loading}>
-                {loading ? (
-                  <View style={styles.loadingRow}>
-                    <ActivityIndicator color="#FFFFFF" />
-                    <Text style={styles.buttonText}>Creating account...</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.buttonText}>Sign Up</Text>
-                )}
-              </TouchableOpacity>
-              <ActionError error={actionError} />
+              <View
+                onLayout={(e) =>
+                  registerFormItem('submit', e.nativeEvent.layout.y, e.nativeEvent.layout.height)
+                }>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={[styles.button, (loading || googleLoading) && styles.buttonDisabled]}
+                  onPress={handleSignUp}
+                  disabled={loading || googleLoading}>
+                  {loading ? (
+                    <View style={styles.loadingRow}>
+                      <ActivityIndicator color="#FFFFFF" />
+                      <Text style={styles.buttonText}>Creating account...</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.buttonText}>Sign Up</Text>
+                  )}
+                </TouchableOpacity>
+
+                <View style={styles.orRow}>
+                  <View style={styles.orLine} />
+                  <Text style={styles.orText}>OR</Text>
+                  <View style={styles.orLine} />
+                </View>
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Continue with Google"
+                  style={[styles.googleButton, (loading || googleLoading) && styles.buttonDisabled]}
+                  onPress={handleGoogleSignUp}
+                  disabled={loading || googleLoading}>
+                  {googleLoading ? (
+                    <View style={styles.loadingRow}>
+                      <ActivityIndicator color="#111111" />
+                      <Text style={styles.googleButtonText}>Connecting Google...</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.googleButtonContent}>
+                      <View style={styles.googleBadge}>
+                        <Text style={styles.googleBadgeText}>G</Text>
+                      </View>
+                      <Text style={styles.googleButtonText}>Continue with Google</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+                <ActionError error={actionError} />
+              </View>
 
               <View style={styles.termsRow}>
                 <Text style={styles.termsText}>
@@ -431,7 +555,11 @@ export default function SignUpScreen({
 
         {/* STEP 2: EMAIL VERIFICATION OTP */}
         {step === 'VERIFY_OTP' && (
-          <View style={styles.contentWrapper}>
+          <View
+            style={styles.contentWrapper}
+            onLayout={(e) => {
+              contentWrapperYRef.current = e.nativeEvent.layout.y;
+            }}>
             <Text style={styles.title}>Verify Your Email</Text>
             <Text style={styles.subtitle}>
               A 6-digit verification code was sent to {maskEmail(email)}.
@@ -448,23 +576,35 @@ export default function SignUpScreen({
             </Text>
 
             <View style={styles.form}>
-              <TextInput
-                ref={otpInputRef}
-                style={[styles.otpInput, otpError ? styles.inputError : null]}
-                placeholder="000000"
-                placeholderTextColor="#AAAAAA"
-                keyboardType="number-pad"
-                maxLength={6}
-                value={otp}
-                onChangeText={(text) => {
-                  const cleaned = text.replace(/\D/g, '').slice(0, 6);
-                  setOtp(cleaned);
-                  if (otpError) setOtpError('');
-                  if (actionError) setActionError('');
-                }}
-                autoFocus={true}
-              />
-              <FieldError error={otpError} />
+              <View
+                onLayout={(e) =>
+                  formRef.current?.registerField(
+                    'otp',
+                    (contentWrapperYRef.current || 0) + e.nativeEvent.layout.y,
+                    e.nativeEvent.layout.height
+                  )
+                }>
+                <TextInput
+                  ref={otpInputRef}
+                  style={[styles.otpInput, otpError ? styles.inputError : null]}
+                  placeholder="000000"
+                  placeholderTextColor="#AAAAAA"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  value={otp}
+                  onFocus={() => formRef.current?.onFieldFocus('otp')}
+                  onChangeText={(text) => {
+                    const cleaned = text.replace(/\D/g, '').slice(0, 6);
+                    setOtp(cleaned);
+                    if (otpError) setOtpError('');
+                    if (actionError) setActionError('');
+                  }}
+                  autoFocus={true}
+                  returnKeyType="done"
+                  onSubmitEditing={handleVerifyOtp}
+                />
+                <FieldError error={otpError} />
+              </View>
 
               <TouchableOpacity
                 accessibilityRole="button"
@@ -533,7 +673,7 @@ export default function SignUpScreen({
             </View>
           </View>
         )}
-      </ScrollView>
+      </KeyboardAwareForm>
       <TermsAndConditionsModal visible={showTerms} onClose={() => setShowTerms(false)} />
       <PrivacyPolicyModal visible={showPrivacy} onClose={() => setShowPrivacy(false)} />
     </SafeAreaView>
@@ -649,6 +789,55 @@ const styles = StyleSheet.create({
   buttonText: {
     color: '#FFFFFF',
     fontSize: 17,
+    fontWeight: '600',
+  },
+  orRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 16,
+  },
+  orLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#E5E7EB',
+  },
+  orText: {
+    marginHorizontal: 12,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#6B7280',
+  },
+  googleButton: {
+    width: '100%',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+  },
+  googleButtonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  googleBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#F3F4F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  googleBadgeText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#111111',
+  },
+  googleButtonText: {
+    color: '#111111',
+    fontSize: 16,
     fontWeight: '600',
   },
   resendRow: {

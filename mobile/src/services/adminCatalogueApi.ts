@@ -12,10 +12,20 @@ export const createAdminCategory = (token: string, input: {name: string; descrip
   apiRequest(`${path}/categories`, {accessToken: token, method: 'POST', body: input});
 export const updateAdminCategory = (token: string, id: string, input: {name?: string; description?: string; isActive?: boolean}) =>
   apiRequest(`${path}/categories/${encodeURIComponent(id)}`, {accessToken: token, method: 'PATCH', body: input});
+export const deleteAdminCategory = (token: string, id: string) =>
+  apiRequest<{id: string; deleted: boolean; deletionMode: 'physical' | 'tombstone'}>(
+    `${path}/categories/${encodeURIComponent(id)}`,
+    {accessToken: token, method: 'DELETE'},
+  );
 export const createAdminService = (token: string, input: {name: string; description?: string; pricingUnit: string; categoryId?: string}) =>
   apiRequest(`${path}/services`, {accessToken: token, method: 'POST', body: input});
 export const updateAdminService = (token: string, id: string, input: {name?: string; description?: string; pricingUnit?: string; categoryId?: string; isActive?: boolean}) =>
   apiRequest(`${path}/services/${encodeURIComponent(id)}`, {accessToken: token, method: 'PATCH', body: input});
+export const deleteAdminService = (token: string, id: string) =>
+  apiRequest<{id: string; deleted: boolean; deletionMode: 'physical' | 'tombstone'}>(
+    `${path}/services/${encodeURIComponent(id)}`,
+    {accessToken: token, method: 'DELETE'},
+  );
 export const setAdminServicePrice = (token: string, id: string, price: number, facilityId?: string) => {
   if (!Number.isFinite(price) || price < 0 || Math.abs(Math.round(price * 100) - price * 100) > 0.000001) return Promise.reject(new Error('Enter a valid nonnegative price.'));
   return apiRequest(`${path}/services/${encodeURIComponent(id)}/prices`, {accessToken: token, method: 'POST', body: {price, ...(facilityId ? {facilityId} : {})}});

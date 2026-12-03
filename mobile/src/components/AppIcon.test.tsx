@@ -84,6 +84,7 @@ describe('AppIcon rendering audit test suite', () => {
     'pickup',
     'more-vertical',
     'shirt',
+    'shopping-cart',
   ];
 
   it('renders all registered IconNames without crashing on native platform', async () => {
@@ -93,6 +94,20 @@ describe('AppIcon rendering audit test suite', () => {
       );
       expect(view).toBeTruthy();
     }
+  });
+
+  it('renders customer dashboard icons: home, orders, and cart properly', async () => {
+    const home = await render(<AppIcon name="home" size={22} color="#0284C7" strokeWidth={2.4} />);
+    expect(home.getByTestId('icon-home')).toBeTruthy();
+
+    const orders = await render(<AppIcon name="orders" size={22} color="#64748B" strokeWidth={1.75} />);
+    expect(orders.getByTestId('icon-orders')).toBeTruthy();
+
+    const cart = await render(<AppIcon name="cart" size={20} color="#111827" strokeWidth={2} />);
+    expect(cart.getByTestId('icon-cart')).toBeTruthy();
+
+    const shoppingCart = await render(<AppIcon name="shopping-cart" size={20} color="#111827" strokeWidth={2} />);
+    expect(shoppingCart.getByTestId('icon-shopping-cart')).toBeTruthy();
   });
 
   it('renders chevrons with dedicated geometry', async () => {

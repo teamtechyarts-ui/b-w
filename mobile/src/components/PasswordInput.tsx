@@ -19,42 +19,48 @@ export type PasswordInputProps = Omit<TextInputProps, 'secureTextEntry'> & {
   onChangeText: (text: string) => void;
 };
 
-export default function PasswordInput({
-  containerStyle,
-  inputStyle,
-  placeholder = 'Password',
-  value,
-  onChangeText,
-  ...rest
-}: PasswordInputProps) {
-  const [visible, setVisible] = useState(false);
+const PasswordInput = React.forwardRef<any, PasswordInputProps>(
+  function PasswordInput(
+    {
+      containerStyle,
+      inputStyle,
+      placeholder = 'Password',
+      value,
+      onChangeText,
+      ...rest
+    },
+    ref
+  ) {
+    const [visible, setVisible] = useState(false);
 
-  return (
-    <View style={[styles.wrapper, containerStyle]}>
-      <TextInput
-        style={[styles.input, inputStyle]}
-        placeholder={placeholder}
-        placeholderTextColor="#888888"
-        value={value}
-        onChangeText={onChangeText}
-        secureTextEntry={!visible}
-        autoCapitalize="none"
-        autoCorrect={false}
-        textContentType="none"
-        {...rest}
-      />
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={visible ? 'Hide password' : 'Show password'}
-        accessibilityHint="Toggles password visibility"
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        style={styles.eyeButton}
-        onPress={() => setVisible(prev => !prev)}>
-        <Text style={styles.eyeText}>{visible ? 'Hide' : 'Show'}</Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
+    return (
+      <View style={[styles.wrapper, containerStyle]}>
+        <TextInput
+          ref={ref}
+          style={[styles.input, inputStyle]}
+          placeholder={placeholder}
+          placeholderTextColor="#888888"
+          value={value}
+          onChangeText={onChangeText}
+          secureTextEntry={!visible}
+          autoCapitalize="none"
+          autoCorrect={false}
+          textContentType="none"
+          {...rest}
+        />
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={visible ? 'Hide password' : 'Show password'}
+          accessibilityHint="Toggles password visibility"
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          style={styles.eyeButton}
+          onPress={() => setVisible(prev => !prev)}>
+          <Text style={styles.eyeText}>{visible ? 'Hide' : 'Show'}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+);
 
 const styles = StyleSheet.create({
   wrapper: {
@@ -89,3 +95,5 @@ const styles = StyleSheet.create({
     color: '#4B5563',
   },
 });
+
+export default PasswordInput;

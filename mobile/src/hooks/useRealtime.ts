@@ -262,6 +262,9 @@ export function useOrderRealtime(
 
   const handleOrderEvent = useCallback(
     (event: RealtimeEventPayload) => {
+      if (isDuplicateRealtimeEvent(event)) {
+        return;
+      }
       invalidateOrdersCache();
       onEventRef.current(event);
     },
@@ -275,6 +278,9 @@ export function useOrderRealtime(
     (event: RealtimeEventPayload) => {
       const payloadOrderId = event.orderId || event.entityId || (event as any).record?.id;
       if (orderId && payloadOrderId === orderId) {
+        if (isDuplicateRealtimeEvent(event)) {
+          return;
+        }
         invalidateOrdersCache();
         onEventRef.current(event);
       }

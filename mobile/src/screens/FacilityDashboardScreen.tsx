@@ -118,24 +118,33 @@ export default function FacilityDashboardScreen({
 
         // Reconcile with latest local event timestamps to prevent stale server responses from overwriting newer event-driven state
         const reconciledOrders = result.orders.map(serverOrder => {
+          const existingLocal = dashboardRef.current?.orders.find(
+            o => o.id === serverOrder.id || o.order_number === serverOrder.order_number,
+          );
+          const driverArrived = Boolean(
+            serverOrder.driverArrivedAtFacility || existingLocal?.driverArrivedAtFacility,
+          );
+
           const localEventTime = latestEventTimeByOrderRef.current.get(serverOrder.id);
           if (localEventTime) {
             const serverTime = serverOrder.updated_at ? new Date(serverOrder.updated_at).getTime() : 0;
             if (!serverOrder.updated_at || serverTime < localEventTime) {
-              const existingLocal = dashboardRef.current?.orders.find(o => o.id === serverOrder.id);
               if (existingLocal) {
                 return {
                   ...serverOrder,
                   current_status: existingLocal.current_status,
                   processingStage: existingLocal.processingStage,
-                  driverArrivedAtFacility: existingLocal.driverArrivedAtFacility,
+                  driverArrivedAtFacility: driverArrived,
                   deliveryAssignment: existingLocal.deliveryAssignment,
                   pickupAssignment: existingLocal.pickupAssignment,
                 };
               }
             }
           }
-          return serverOrder;
+          return {
+            ...serverOrder,
+            driverArrivedAtFacility: driverArrived,
+          };
         });
 
         const reconciledDashboard: FacilityDashboard = {
@@ -241,6 +250,14 @@ export default function FacilityDashboardScreen({
           let updatedOrders = [...prev.orders];
 
           if (eventType === 'DRIVER_ARRIVED_AT_FACILITY' || (eventType === 'DRIVER_ARRIVED' && payload?.assignmentType === 'facility')) {
+            if (__DEV__) {
+              console.log('[FACILITY_DASHBOARD_DIAGNOSTIC] DRIVER_ARRIVED_AT_FACILITY received:', {
+                targetOrderId,
+                targetOrderNumber,
+                foundOrder: Boolean(existingOrder),
+                driverName: payload.driverName,
+              });
+            }
             if (existingOrder) {
               const isDelivery = payload.assignmentType === 'delivery' || READY_STATUSES.includes(existingOrder.current_status);
               const updatedOrder: FacilityDashboardOrder = {
@@ -270,6 +287,8 @@ export default function FacilityDashboardScreen({
                 pickupDriverName: !isDelivery ? (payload.driverName || existingOrder.pickupDriverName) : existingOrder.pickupDriverName,
               };
               updatedOrders[existingIndex] = updatedOrder;
+            } else {
+              load(false, true);
             }
             setActionError(err =>
               err.includes('Driver has not yet confirmed arrival') ? '' : err,
@@ -407,7 +426,10 @@ export default function FacilityDashboardScreen({
                   ...existingOrder,
                   current_status: newStatus,
                   processingStage: READY_STATUSES.includes(newStatus) ? null : existingOrder.processingStage,
-                  driverArrivedAtFacility: newStatus === 'in_transit_to_facility' ? false : existingOrder.driverArrivedAtFacility,
+                  driverArrivedAtFacility:
+                    payload.driverArrivedAtFacility !== undefined
+                      ? payload.driverArrivedAtFacility
+                      : existingOrder.driverArrivedAtFacility,
                 };
               } else if (targetOrderId && (newStatus === 'in_transit_to_facility' || newStatus === 'received_at_facility')) {
                 // New incoming order assigned to this facility

@@ -52,6 +52,15 @@ export const MAPS_PROVIDER:
   MapsProviderMode =
   Platform.OS === 'web' ? 'platform' : 'google';
 
+export const GOOGLE_ANDROID_CLIENT_ID =
+  Config.BW_GOOGLE_ANDROID_CLIENT_ID?.trim() ||
+  '281699396330-h6olfr41hscfs01nrepsv1k7vbgnna4l.apps.googleusercontent.com';
+
+export const GOOGLE_WEB_CLIENT_ID =
+  Config.BW_GOOGLE_WEB_CLIENT_ID?.trim() ||
+  Config.VITE_BW_GOOGLE_WEB_CLIENT_ID?.trim() ||
+  '';
+
 export function assertSafeMobileConfiguration() {
   if (Platform.OS === 'web') return;
 

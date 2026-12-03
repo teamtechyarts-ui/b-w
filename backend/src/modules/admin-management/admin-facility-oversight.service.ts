@@ -1,5 +1,16 @@
-import {BadRequestException, Injectable, Logger, NotFoundException} from '@nestjs/common';
+import {BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException} from '@nestjs/common';
 import {SupabaseService} from '../supabase/supabase.service';
+
+const isSchemaOrInfraError = (error: any): boolean => {
+  const code = String(error?.code ?? '');
+  return (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    code === '42703' ||
+    code.startsWith('08') ||
+    code.startsWith('57')
+  );
+};
 
 const ACTIVE = new Set(['in_transit_to_facility', 'received_at_facility', 'verification', 'processing',
   'quality_check', 'rework_required', 'ready_for_delivery']);
@@ -21,7 +32,10 @@ export class AdminFacilityOversightService {
       if (filter) query = query.eq(filter.column, filter.value);
       const {data, error} = await query.range(offset, offset + 499);
       if (error) {
-        this.logger.error(`Unable to load Facility table ${table}: ${error.message || JSON.stringify(error)}`);
+        this.logger.error(`Unable to load Facility table ${table} (${error.code ?? 'UNKNOWN'}): ${error.message || JSON.stringify(error)}`);
+        if (isSchemaOrInfraError(error)) {
+          throw new ServiceUnavailableException(`Unable to load Facility ${table}`);
+        }
         throw new BadRequestException(`Unable to load Facility ${table}`);
       }
       result.push(...(data ?? []));

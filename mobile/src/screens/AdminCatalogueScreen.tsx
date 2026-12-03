@@ -19,6 +19,8 @@ import {
   CatalogueService,
   createAdminCategory,
   createAdminService,
+  deleteAdminCategory,
+  deleteAdminService,
   getAdminCatalogue,
   setAdminPackageEligibility,
   setAdminPricingPolicy,
@@ -280,6 +282,11 @@ export default function AdminCatalogueScreen({accessToken, onBack}: Props) {
           listAdminFacilities(accessToken),
         ]);
         setData(next);
+        setCategoryFilter(prev =>
+          prev === 'all' || next.categories.some(c => c.id === prev && c.is_active)
+            ? prev
+            : 'all',
+        );
         setFacilities(places.filter(place => place.is_active));
         setFee(String(next.policy.pickupDeliveryFee));
         setThreshold(String(next.policy.freeDeliveryThreshold));
@@ -299,8 +306,8 @@ export default function AdminCatalogueScreen({accessToken, onBack}: Props) {
     load();
   }, [load]);
 
-  const runAction = async (action: () => Promise<unknown>, successMsg: string) => {
-    if (saving) return;
+  const runAction = async (action: () => Promise<unknown>, successMsg: string): Promise<boolean> => {
+    if (saving) return false;
     setSaving(true);
     setError('');
     setSuccess('');
@@ -308,8 +315,10 @@ export default function AdminCatalogueScreen({accessToken, onBack}: Props) {
       await action();
       await load();
       setSuccess(successMsg);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Change was not saved.');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -346,12 +355,15 @@ export default function AdminCatalogueScreen({accessToken, onBack}: Props) {
   }, [data, searchQuery, statusFilter, categoryFilter]);
 
   // Filtered categories for bottom sheet search
+  const [categorySheetStatusFilter, setCategorySheetStatusFilter] = useState<'active' | 'inactive'>('active');
   const filteredCategoriesForSheet = useMemo(() => {
-    const cats = data?.categories || [];
+    const cats = (data?.categories || []).filter(c =>
+      categorySheetStatusFilter === 'active' ? c.is_active : !c.is_active,
+    );
     if (!categorySearchQuery.trim()) return cats;
     const q = categorySearchQuery.toLowerCase().trim();
     return cats.filter(c => c.name.toLowerCase().includes(q));
-  }, [data?.categories, categorySearchQuery]);
+  }, [data?.categories, categorySearchQuery, categorySheetStatusFilter]);
 
   // Statistics
   const totalServices = data?.services.length ?? 0;
@@ -360,7 +372,7 @@ export default function AdminCatalogueScreen({accessToken, onBack}: Props) {
   // Selected Category Name
   const selectedCategoryName = useMemo(() => {
     if (categoryFilter === 'all') return 'All Categories';
-    const cat = data?.categories.find(c => c.id === categoryFilter);
+    const cat = data?.categories.find(c => c.id === categoryFilter && c.is_active);
     return cat ? cat.name : 'All Categories';
   }, [categoryFilter, data?.categories]);
 
@@ -495,10 +507,20 @@ export default function AdminCatalogueScreen({accessToken, onBack}: Props) {
     if (!deleteConfirmService) return;
     const target = deleteConfirmService;
     setDeleteConfirmService(null);
-    await runAction(
-      () => updateAdminService(accessToken, target.id, {isActive: false}),
+    const succeeded = await runAction(
+      () => deleteAdminService(accessToken, target.id),
       `Service "${target.name}" deleted successfully.`,
     );
+    if (succeeded) {
+      setData(prev =>
+        prev
+          ? {
+              ...prev,
+              services: prev.services.filter(s => s.id !== target.id),
+            }
+          : prev,
+      );
+    }
   };
 
   // Pricing Modal Handler
@@ -607,16 +629,41 @@ export default function AdminCatalogueScreen({accessToken, onBack}: Props) {
     }
   };
 
+  const handleToggleCategoryActive = async (cat: CatalogueCategory) => {
+    setActiveCategoryMenu(null);
+    setCategorySheetOpen(false);
+    const nextActive = !cat.is_active;
+    const succeeded = await runAction(
+      () => updateAdminCategory(accessToken, cat.id, {isActive: nextActive}),
+      nextActive
+        ? `Category "${cat.name}" reactivated.`
+        : `Category "${cat.name}" deactivated.`,
+    );
+    if (succeeded && !nextActive && categoryFilter === cat.id) {
+      setCategoryFilter('all');
+    }
+  };
+
   const handleConfirmDeleteCategory = async () => {
     if (!categoryDeleteCandidate) return;
     const target = categoryDeleteCandidate;
     setCategoryDeleteCandidate(null);
-    await runAction(
-      () => updateAdminCategory(accessToken, target.id, {isActive: false}),
+    const succeeded = await runAction(
+      () => deleteAdminCategory(accessToken, target.id),
       `Category "${target.name}" deleted successfully.`,
     );
-    if (categoryFilter === target.id) {
-      setCategoryFilter('all');
+    if (succeeded) {
+      setData(prev =>
+        prev
+          ? {
+              ...prev,
+              categories: prev.categories.filter(c => c.id !== target.id),
+            }
+          : prev,
+      );
+      if (categoryFilter === target.id) {
+        setCategoryFilter('all');
+      }
     }
   };
 
@@ -1197,13 +1244,51 @@ export default function AdminCatalogueScreen({accessToken, onBack}: Props) {
                 onChangeText={setCategorySearchQuery}
                 autoCorrect={false}
               />
+              <View style={{flexDirection: 'row', gap: 8, marginTop: 8}}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Show active categories"
+                  style={[
+                    styles.statusSegmentBtn,
+                    categorySheetStatusFilter === 'active' && styles.statusSegmentBtnActive,
+                  ]}
+                  onPress={() => setCategorySheetStatusFilter('active')}>
+                  <Text
+                    style={[
+                      styles.statusSegmentText,
+                      categorySheetStatusFilter === 'active' && styles.statusSegmentTextActive,
+                    ]}>
+                    Active ({(data?.categories || []).filter(c => c.is_active).length})
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Show inactive categories"
+                  style={[
+                    styles.statusSegmentBtn,
+                    categorySheetStatusFilter === 'inactive' && styles.statusSegmentBtnActive,
+                  ]}
+                  onPress={() => setCategorySheetStatusFilter('inactive')}>
+                  <Text
+                    style={[
+                      styles.statusSegmentText,
+                      categorySheetStatusFilter === 'inactive' && styles.statusSegmentTextActive,
+                    ]}>
+                    Inactive ({(data?.categories || []).filter(c => !c.is_active).length})
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             <FlatList
-              data={[
-                {id: 'all', name: 'All Categories', is_active: true},
-                ...filteredCategoriesForSheet,
-              ]}
+              data={
+                categorySheetStatusFilter === 'active'
+                  ? [
+                      {id: 'all', name: 'All Categories', is_active: true},
+                      ...filteredCategoriesForSheet,
+                    ]
+                  : filteredCategoriesForSheet
+              }
               keyExtractor={item => item.id}
               style={{maxHeight: 320, width: '100%'}}
               renderItem={({item}) => {
@@ -1313,13 +1398,38 @@ export default function AdminCatalogueScreen({accessToken, onBack}: Props) {
 
                 <TouchableOpacity
                   accessibilityRole="button"
+                  accessibilityLabel={
+                    activeCategoryMenu.is_active ? 'Deactivate category' : 'Reactivate category'
+                  }
+                  style={styles.actionMenuItem}
+                  onPress={() => handleToggleCategoryActive(activeCategoryMenu)}>
+                  <AppIcon
+                    name={activeCategoryMenu.is_active ? 'close' : 'check'}
+                    size={18}
+                    color={activeCategoryMenu.is_active ? '#D97706' : '#059669'}
+                  />
+                  <View style={{flex: 1}}>
+                    <Text style={styles.actionMenuLabel}>
+                      {activeCategoryMenu.is_active ? 'Deactivate category' : 'Reactivate category'}
+                    </Text>
+                    <Text style={styles.actionMenuSub}>
+                      {activeCategoryMenu.is_active
+                        ? 'Temporarily hide from active catalogue'
+                        : 'Restore to active catalogue'}
+                    </Text>
+                  </View>
+                  <AppIcon name="chevron-right" size={16} color="#94A3B8" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  accessibilityRole="button"
                   accessibilityLabel="Delete category"
                   style={[styles.actionMenuItem, styles.actionMenuItemBorderNone]}
                   onPress={() => handleDeleteCategoryClick(activeCategoryMenu)}>
                   <AppIcon name="trash" size={18} color="#DC2626" />
                   <View style={{flex: 1}}>
                     <Text style={[styles.actionMenuLabel, styles.textDanger]}>Delete category</Text>
-                    <Text style={styles.actionMenuSub}>Remove category from active list</Text>
+                    <Text style={styles.actionMenuSub}>Permanently remove from catalogue</Text>
                   </View>
                   <AppIcon name="chevron-right" size={16} color="#94A3B8" />
                 </TouchableOpacity>

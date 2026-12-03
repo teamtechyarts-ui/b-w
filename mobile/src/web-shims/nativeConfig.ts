@@ -1,13 +1,20 @@
 // Browser environment shim for react-native-config
+declare const __BW_CONFIG__: Record<string, string | undefined> | undefined;
+
 const viteEnv: Record<string, string | undefined> =
   typeof import.meta !== 'undefined' && (import.meta as any).env
     ? (import.meta as any).env
     : {};
 
+const definedConfig: Record<string, string | undefined> =
+  typeof __BW_CONFIG__ !== 'undefined' && __BW_CONFIG__
+    ? __BW_CONFIG__
+    : {};
+
 const globalConfig: Record<string, string | undefined> =
   typeof window !== 'undefined' && (window as any).__BW_CONFIG__
     ? (window as any).__BW_CONFIG__
-    : {};
+    : definedConfig;
 
 const Config: Record<string, string> = {
   BW_API_URL:
@@ -45,6 +52,20 @@ const Config: Record<string, string> = {
   BW_UAT_API_URL:
     globalConfig.BW_UAT_API_URL ||
     viteEnv.BW_UAT_API_URL ||
+    '',
+  BW_GOOGLE_ANDROID_CLIENT_ID:
+    globalConfig.BW_GOOGLE_ANDROID_CLIENT_ID ||
+    viteEnv.BW_GOOGLE_ANDROID_CLIENT_ID ||
+    '',
+  BW_GOOGLE_WEB_CLIENT_ID:
+    globalConfig.BW_GOOGLE_WEB_CLIENT_ID ||
+    viteEnv.BW_GOOGLE_WEB_CLIENT_ID ||
+    globalConfig.VITE_BW_GOOGLE_WEB_CLIENT_ID ||
+    viteEnv.VITE_BW_GOOGLE_WEB_CLIENT_ID ||
+    '',
+  VITE_BW_GOOGLE_WEB_CLIENT_ID:
+    globalConfig.VITE_BW_GOOGLE_WEB_CLIENT_ID ||
+    viteEnv.VITE_BW_GOOGLE_WEB_CLIENT_ID ||
     '',
 };
 

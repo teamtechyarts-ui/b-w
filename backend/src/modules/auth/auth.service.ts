@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   forwardRef,
   HttpException,
   HttpStatus,
@@ -611,6 +612,39 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password.');
     }
 
+    if (!data.user.email_confirmed_at) {
+      throw new UnauthorizedException('Please verify your email before signing in.');
+    }
+
+    const pendingMetaChallenge = data.user.app_metadata?.email_verification_challenge;
+    if (
+      pendingMetaChallenge &&
+      pendingMetaChallenge.purpose === 'email_verification' &&
+      !pendingMetaChallenge.consumed
+    ) {
+      throw new UnauthorizedException('Please verify your email before signing in.');
+    }
+
+    if (this.s.admin?.from) {
+      try {
+        const { data: pendingRow, error: pendingErr } = await this.s.admin
+          .from('password_reset_challenges')
+          .select('id')
+          .eq('user_id', data.user.id)
+          .eq('purpose', 'email_verification')
+          .eq('consumed', false)
+          .limit(1)
+          .maybeSingle();
+
+        if (!pendingErr && pendingRow) {
+          throw new UnauthorizedException('Please verify your email before signing in.');
+        }
+      } catch (err) {
+        if (err instanceof UnauthorizedException) throw err;
+        // Ignore if password_reset_challenges table is not provisioned yet
+      }
+    }
+
     const profile = await this.ensureProfile(
       data.user.id,
       data.user.phone || (data.user.user_metadata?.phone as string | undefined),
@@ -623,6 +657,94 @@ export class AuthService {
         id: data.user.id,
         email: data.user.email,
         phone: data.user.phone || (data.user.user_metadata?.phone as string | undefined) || null,
+      },
+      profile,
+    };
+  }
+
+  private extractJwtNonce(idToken: string): string | undefined {
+    try {
+      const parts = idToken.split('.');
+      if (parts.length < 2 || !parts[1]) {
+        return undefined;
+      }
+      const payloadJson = Buffer.from(parts[1], 'base64url').toString('utf8');
+      const payload = JSON.parse(payloadJson) as { nonce?: unknown };
+      return typeof payload?.nonce === 'string' && payload.nonce.length > 0
+        ? payload.nonce
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async googleSignIn(idToken: string, nonce?: string) {
+    const cleanToken = idToken?.trim();
+    if (!cleanToken) {
+      throw new BadRequestException('Google ID token is required.');
+    }
+
+    const tokenNonce = this.extractJwtNonce(cleanToken);
+    const effectiveNonce = tokenNonce ? nonce?.trim() || undefined : undefined;
+
+    const { data, error } = await this.s.createAuthClient().auth.signInWithIdToken({
+      provider: 'google',
+      token: cleanToken,
+      ...(effectiveNonce ? { nonce: effectiveNonce } : {}),
+    });
+
+    if (error || !data?.session || !data?.user) {
+      const rawMsg = error?.message || 'missing_session';
+      this.logger.warn(`[AUTH_GOOGLE_SIGNIN_ERROR] msg=${rawMsg}`);
+      const lower = rawMsg.toLowerCase();
+      if (lower.includes('audience') || lower.includes('aud')) {
+        throw new UnauthorizedException(
+          'Google Sign-In failed: this Google OAuth Client ID is not authorized in Supabase Auth.',
+        );
+      }
+      if (lower.includes('not enabled') || lower.includes('unsupported provider')) {
+        throw new UnauthorizedException(
+          'Google Sign-In is not enabled in Supabase Auth.',
+        );
+      }
+      if (lower.includes('nonce')) {
+        throw new UnauthorizedException(
+          'Google Sign-In failed nonce verification. Please try again.',
+        );
+      }
+      if (lower.includes('expired')) {
+        throw new UnauthorizedException(
+          'Your Google sign-in token expired. Please try again.',
+        );
+      }
+      throw new UnauthorizedException(
+        rawMsg !== 'missing_session'
+          ? `Unable to sign in with Google: ${rawMsg}`
+          : 'Unable to sign in with Google. Please try again.',
+      );
+    }
+
+    const fullName =
+      (data.user.user_metadata?.full_name as string | undefined) ||
+      (data.user.user_metadata?.name as string | undefined);
+    const phone =
+      data.user.phone ||
+      (data.user.user_metadata?.phone as string | undefined);
+
+    const profile = await this.ensureProfile(data.user.id, phone, fullName);
+
+    if (profile.accountRole !== 'customer') {
+      throw new ForbiddenException(
+        'Google Sign-In is only available for customer accounts. Staff and drivers must use Staff Login.',
+      );
+    }
+
+    return {
+      session: data.session,
+      user: {
+        id: data.user.id,
+        email: data.user.email,
+        phone: phone || null,
       },
       profile,
     };

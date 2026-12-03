@@ -118,6 +118,18 @@ def releaseSigningReady = [releaseStoreFileRaw, releaseStorePassword, releaseKey
 def firebaseMarker = rootProject.file("../config/firebase/.staged-environment")
 def stagedFirebaseEnvironment = firebaseMarker.isFile() ? firebaseMarker.text.trim() : ""
 
+def versionPropsFile = file('version.properties')
+def versionProps = new Properties()
+if (versionPropsFile.canRead()) {
+    versionProps.load(new FileInputStream(versionPropsFile))
+} else {
+    versionProps['VERSION_CODE'] = '1'
+    versionProps['VERSION_NAME'] = '1.0.0'
+    versionProps.store(versionPropsFile.newWriter(), null)
+}
+def currentVersionCode = (versionProps['VERSION_CODE'] ?: '1').toInteger()
+def currentVersionName = versionProps['VERSION_NAME'] ?: '1.0.0'
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -125,13 +137,13 @@ android {
 
     namespace "com.brightwhitemobile"
     defaultConfig {
-        applicationId "com.brightwhitemobile"
+        applicationId "in.brightandwhite.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode currentVersionCode
+        versionName currentVersionName
 
-        resValue "string", "build_config_package", "com.brightwhitemobile"
+        resValue "string", "build_config_package", "in.brightandwhite.app"
 
         manifestPlaceholders = [
             GOOGLE_MAPS_ANDROID_API_KEY: googleMapsAndroidApiKey
@@ -192,6 +204,7 @@ tasks.configureEach { task ->
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    implementation("com.google.android.gms:play-services-location:21.2.0")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
@@ -199,3 +212,17 @@ dependencies {
         implementation jscFlavor
     }
 }
+
+tasks.register('bumpVersion') {
+    doLast {
+        def nextCode = currentVersionCode + 1
+        def parts = currentVersionName.split('\\.')
+        def nextName = (parts.size() >= 3 && parts[2].isInteger()) ?
+            "${parts[0]}.${parts[1]}.${parts[2].toInteger() + 1}" : "1.0.${nextCode}"
+        versionProps['VERSION_CODE'] = nextCode.toString()
+        versionProps['VERSION_NAME'] = nextName
+        versionProps.store(versionPropsFile.newWriter(), "Updated by bumpVersion")
+        println "Bumped version: versionCode=${nextCode}, versionName=${nextName}"
+    }
+}
+

@@ -1,12 +1,23 @@
-import {BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException} from '@nestjs/common';
+import {BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException} from '@nestjs/common';
 import {SupabaseService} from '../supabase/supabase.service';
 
 const ACTIVE = ['assigned', 'accepted', 'en_route', 'arrived'];
 const ELIGIBLE: Record<string, string[]> = {pickup: ['confirmed', 'pickup_failed'], delivery: ['ready_for_delivery', 'delivery_failed']};
 const STALE_MINUTES = 30;
+const isSchemaOrInfraError = (error: any): boolean => {
+  const code = String(error?.code ?? '');
+  return (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    code === '42703' ||
+    code.startsWith('08') ||
+    code.startsWith('57')
+  );
+};
 
 @Injectable()
 export class AdminAssignmentsService {
+  private readonly logger = new Logger(AdminAssignmentsService.name);
   constructor(private readonly supabase: SupabaseService) {}
   private get db() { return this.supabase.admin; }
 
@@ -23,7 +34,16 @@ export class AdminAssignmentsService {
         .order('assigned_at', {ascending: false}).limit(500),
       this.db.from('drivers').select('id,profile_id,is_active,is_available,max_concurrent_jobs,profiles(full_name,is_active)'),
     ]);
-    if (ordersResult.error || activeResult.error || recentResult.error || driversResult.error) throw new BadRequestException('Unable to load assignment operations');
+    const firstError = ordersResult.error || activeResult.error || recentResult.error || driversResult.error;
+    if (firstError) {
+      this.logger.error(
+        `Unable to load assignment operations (${firstError.code ?? 'UNKNOWN'}): ${firstError.message ?? JSON.stringify(firstError)}`,
+      );
+      if (isSchemaOrInfraError(firstError)) {
+        throw new ServiceUnavailableException('Assignment operations data is temporarily unavailable');
+      }
+      throw new BadRequestException('Unable to load assignment operations');
+    }
     const assignments = [...new Map([...(activeResult.data ?? []), ...(recentResult.data ?? [])].map(row => [row.id, row])).values()]
       .sort((a, b) => b.assigned_at.localeCompare(a.assigned_at));
     const byOrder = new Map<string, typeof assignments>();
