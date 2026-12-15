@@ -9,6 +9,7 @@ import { SupabaseService } from "../supabase/supabase.service";
 import { CreateAddressDto, UpdateCustomerDto } from "./dto/customer.dto";
 import { invalidateAuthSessionsForUser } from "../../common/guards/supabase-auth.guard";
 import { invalidateCustomerCache } from "../orders/orders.service";
+import { normalizeIndianPhone } from "../../common/utils/phone.util";
 
 @Injectable()
 export class CustomersService {
@@ -29,7 +30,20 @@ export class CustomersService {
       throw new NotFoundException("Customer profile not found");
     }
 
-    return data;
+    let email: string | null = (data as any)?.profiles?.email ?? null;
+    if (!email && this.s.admin.auth?.admin?.getUserById) {
+      try {
+        const { data: authData } = await this.s.admin.auth.admin.getUserById(userId);
+        email = authData?.user?.email ?? null;
+      } catch {
+        // Non-blocking fallback when Auth admin lookup is unavailable
+      }
+    }
+
+    return {
+      ...data,
+      profiles: data.profiles ? { ...data.profiles, email } : data.profiles,
+    };
   }
 
   async me(userId: string) {
@@ -37,17 +51,51 @@ export class CustomersService {
   }
 
   async updateMe(userId: string, d: UpdateCustomerDto) {
+    const patch: Record<string, unknown> = {};
+    if (d.fullName !== undefined) {
+      patch.full_name = d.fullName;
+    }
+    if (d.avatarPath !== undefined) {
+      patch.avatar_path = d.avatarPath;
+    }
+    if (d.phone !== undefined) {
+      const normalizedPhone = normalizeIndianPhone(d.phone);
+      const { data: conflict } = await this.s.admin
+        .from("profiles")
+        .select("id")
+        .eq("phone", normalizedPhone)
+        .neq("id", userId)
+        .maybeSingle();
+
+      if (conflict) {
+        throw new ConflictException(
+          "This mobile number is already linked to another Bright & White account.",
+        );
+      }
+      patch.phone = normalizedPhone;
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return this.me(userId);
+    }
+
     const { data, error } = await this.s.admin
       .from("profiles")
-      .update({
-        full_name: d.fullName,
-        avatar_path: d.avatarPath,
-      })
+      .update(patch)
       .eq("id", userId)
       .select("*")
       .single();
 
     if (error) {
+      if (
+        error.code === "23505" ||
+        error.message?.toLowerCase().includes("duplicate") ||
+        error.message?.toLowerCase().includes("unique")
+      ) {
+        throw new ConflictException(
+          "This mobile number is already linked to another Bright & White account.",
+        );
+      }
       throw new BadRequestException(error.message);
     }
 

@@ -19,6 +19,8 @@ import {
   getAdminIssueOrder,
   rejectAdminRefund,
   requestAdminRefund,
+  settleAdminRefund,
+  type CodPayoutMethod,
 } from '../services/adminIssuesApi';
 import {deviceReachableUploadUrl} from '../services/claimsApi';
 import {orderStatusLabel} from '../types/order';
@@ -61,7 +63,7 @@ function label(value: string) {
   return value.replace(/_/g, ' ').toUpperCase();
 }
 
-type ManualMethod = 'cash' | 'upi' | 'bank_transfer' | 'store_credit';
+type ManualMethod = 'upi' | 'bank_transfer' | 'cash';
 
 export default function AdminIssueDetailScreen({
   accessToken,
@@ -80,6 +82,10 @@ export default function AdminIssueDetailScreen({
   const [notes, setNotes] = useState('');
   const [amount, setAmount] = useState('');
   const [directRefundNotes, setDirectRefundNotes] = useState('');
+  const [codPayoutMethod, setCodPayoutMethod] = useState<CodPayoutMethod>('upi');
+  const [codPayoutInput, setCodPayoutInput] = useState('');
+  const [settlingRefundId, setSettlingRefundId] = useState<string | null>(null);
+  const [settleUtrInput, setSettleUtrInput] = useState('');
   const [viewingPhotoUrl, setViewingPhotoUrl] = useState<string | null>(null);
   const [photoErrors, setPhotoErrors] = useState<Record<string, boolean>>({});
 
@@ -89,7 +95,11 @@ export default function AdminIssueDetailScreen({
   const [refundModalNotes, setRefundModalNotes] = useState('');
   const [refundModalError, setRefundModalError] = useState('');
   const [refundModalBusy, setRefundModalBusy] = useState(false);
-  const [manualMethod, setManualMethod] = useState<ManualMethod>('cash');
+  const [manualMethod, setManualMethod] = useState<ManualMethod>('upi');
+  const [manualUpiId, setManualUpiId] = useState('');
+  const [manualBankDetails, setManualBankDetails] = useState('');
+  const [manualUtrReference, setManualUtrReference] = useState('');
+  const [manualCashNote, setManualCashNote] = useState('');
 
   const formatFriendlyError = (cause: any, defaultMsg: string): string => {
     const msg = cause instanceof Error ? cause.message : String(cause);
@@ -247,6 +257,23 @@ export default function AdminIssueDetailScreen({
       primaryClaim?.resolution_notes ||
         (notes.trim() ? notes.trim() : `Refund for claim ${primaryClaim?.id?.slice(0, 8) || ''}`),
     );
+    if (primaryClaim?.payout_method === 'bank_transfer') {
+      setManualMethod('bank_transfer');
+    } else if (primaryClaim?.payout_method === 'cash_driver') {
+      setManualMethod('cash');
+    } else {
+      setManualMethod('upi');
+    }
+    setManualUpiId(String(primaryClaim?.payout_details?.upiId ?? ''));
+    setManualBankDetails(
+      primaryClaim?.payout_details?.accountHolder ||
+        primaryClaim?.payout_details?.accountLast4 ||
+        primaryClaim?.payout_details?.ifsc
+        ? `${primaryClaim.payout_details.accountHolder || ''} ••••${primaryClaim.payout_details.accountLast4 || ''} (${primaryClaim.payout_details.ifsc || ''})`.trim()
+        : '',
+    );
+    setManualUtrReference('');
+    setManualCashNote('');
     setShowRefundModal(true);
   };
 
@@ -269,9 +296,21 @@ export default function AdminIssueDetailScreen({
       setRefundModalBusy(true);
       setRefundModalError('');
       try {
-        const codResolutionNote = `[COD Manual Reimbursement - ${manualMethod.toUpperCase()}] Amount: ₹${parsedAmount.toFixed(
+        const payoutMethodLabel = manualMethod.toUpperCase();
+        const payoutMetaParts: string[] = [];
+        if (manualMethod === 'upi') {
+          if (manualUpiId.trim()) payoutMetaParts.push(`UPI ID: ${manualUpiId.trim()}`);
+          if (manualUtrReference.trim()) payoutMetaParts.push(`UTR: ${manualUtrReference.trim()}`);
+        } else if (manualMethod === 'bank_transfer') {
+          if (manualBankDetails.trim()) payoutMetaParts.push(`Bank: ${manualBankDetails.trim()}`);
+          if (manualUtrReference.trim()) payoutMetaParts.push(`UTR: ${manualUtrReference.trim()}`);
+        } else if (manualMethod === 'cash' && manualCashNote.trim()) {
+          payoutMetaParts.push(`Handover: ${manualCashNote.trim()}`);
+        }
+        const payoutMeta = payoutMetaParts.length > 0 ? ` [${payoutMetaParts.join(' | ')}]` : '';
+        const codResolutionNote = `[COD Manual Reimbursement - ${payoutMethodLabel}] Amount: ₹${parsedAmount.toFixed(
           2,
-        )}. Notes: ${trimmedNotes}`;
+        )}.${payoutMeta} Notes: ${trimmedNotes}`;
         if (primaryClaim?.id && primaryClaim.status === 'approved') {
           await decideAdminClaim(
             accessToken,
@@ -460,6 +499,17 @@ export default function AdminIssueDetailScreen({
                     {formatShortDate(primaryClaim.created_at)}
                   </Text>
                 </View>
+
+                {primaryClaim.payout_method && primaryClaim.payout_details ? (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Payout</Text>
+                    <Text style={styles.detailValueText}>
+                      {primaryClaim.payout_method === 'upi'
+                        ? `UPI: ${primaryClaim.payout_details.upiId || 'Provided'}`
+                        : `Bank: ${primaryClaim.payout_details.accountHolder || ''} ••••${primaryClaim.payout_details.accountLast4 || ''} (${primaryClaim.payout_details.ifsc || ''})`}
+                    </Text>
+                  </View>
+                ) : null}
 
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Claim Status</Text>
@@ -730,6 +780,20 @@ export default function AdminIssueDetailScreen({
                           <Text style={styles.refundReason}>
                             Reason: {refund.reason}
                           </Text>
+                          {refund.payout_method ? (
+                            <Text style={styles.refundNotesText}>
+                              Payout: {refund.payout_method === 'upi'
+                                ? `UPI Transfer${refund.payout_destination?.upiId ? ` (${refund.payout_destination.upiId})` : ''}`
+                                : refund.payout_method === 'bank_transfer'
+                                ? `Bank Transfer${refund.payout_destination?.accountLast4 ? ` (••••${refund.payout_destination.accountLast4})` : ''}`
+                                : 'Cash via Driver'}
+                            </Text>
+                          ) : null}
+                          {refund.utr_reference ? (
+                            <Text style={styles.refundNotesText}>
+                              UTR Reference: {refund.utr_reference}
+                            </Text>
+                          ) : null}
                           {refund.decision_notes ? (
                             <Text style={styles.refundNotesText}>
                               Notes: {refund.decision_notes}
@@ -738,6 +802,83 @@ export default function AdminIssueDetailScreen({
                           <Text style={styles.cardMeta}>
                             Created: {formatDateTime(refund.created_at)}
                           </Text>
+
+                          {refund.status === 'pending_payout' ? (
+                            <View style={{marginTop: 8, gap: 8}}>
+                              {settlingRefundId === refund.id ? (
+                                <View style={{gap: 8}}>
+                                  <TextInput
+                                    accessibilityLabel={`UTR reference for ${refund.id}`}
+                                    placeholder={
+                                      refund.payout_method === 'cash_driver'
+                                        ? 'Driver cash handover note (optional)'
+                                        : 'Enter 12-digit UTR / transaction reference'
+                                    }
+                                    placeholderTextColor="#9E9E9E"
+                                    value={settleUtrInput}
+                                    onChangeText={setSettleUtrInput}
+                                    style={styles.amountInput}
+                                  />
+                                  <View style={styles.actionRow}>
+                                    <TouchableOpacity
+                                      style={[styles.actionBtnPrimary, busy && styles.btnDisabled]}
+                                      disabled={busy}
+                                      onPress={() => {
+                                        if (
+                                          refund.payout_method !== 'cash_driver' &&
+                                          settleUtrInput.trim().length < 6
+                                        ) {
+                                          setRefundError('Enter a valid UTR / transaction reference (minimum 6 characters).');
+                                          return;
+                                        }
+                                        handleRefundAction(
+                                          async () => {
+                                            const res = await settleAdminRefund(
+                                              accessToken,
+                                              orderId,
+                                              refund.id,
+                                              settleUtrInput.trim(),
+                                              notes.trim() || undefined,
+                                            );
+                                            setSettlingRefundId(null);
+                                            setSettleUtrInput('');
+                                            return res;
+                                          },
+                                          'Refund marked as settled.',
+                                          'Unable to settle refund. Please try again.',
+                                        );
+                                      }}
+                                      accessibilityRole="button">
+                                      <Text style={styles.actionBtnPrimaryText}>Confirm Settlement</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                      style={styles.actionBtnSecondary}
+                                      disabled={busy}
+                                      onPress={() => {
+                                        setSettlingRefundId(null);
+                                        setSettleUtrInput('');
+                                      }}
+                                      accessibilityRole="button">
+                                      <Text style={styles.actionBtnSecondaryText}>Cancel</Text>
+                                    </TouchableOpacity>
+                                  </View>
+                                </View>
+                              ) : (
+                                <TouchableOpacity
+                                  style={[styles.actionBtnPrimary, busy && styles.btnDisabled]}
+                                  disabled={busy}
+                                  onPress={() => {
+                                    setSettlingRefundId(refund.id);
+                                    setSettleUtrInput('');
+                                  }}
+                                  accessibilityRole="button">
+                                  <Text style={styles.actionBtnPrimaryText}>
+                                    Mark Settled (Enter UTR)
+                                  </Text>
+                                </TouchableOpacity>
+                              )}
+                            </View>
+                          ) : null}
 
                           {['requested', 'under_review'].includes(refund.status) ? (
                             <View style={styles.actionRow}>
@@ -831,6 +972,52 @@ export default function AdminIssueDetailScreen({
                     {payment.refundableAmount > 0 ? (
                       <View style={styles.directRefundBox}>
                         <Text style={styles.photoHeader}>Issue Direct Refund</Text>
+                        {String(payment.provider || '').toLowerCase() === 'cod' ? (
+                          <View style={{gap: 8, marginBottom: 8}}>
+                            <View style={styles.actionRow}>
+                              {[
+                                {value: 'upi' as const, label: 'UPI Transfer'},
+                                {value: 'bank_transfer' as const, label: 'Bank Transfer'},
+                                {value: 'cash_driver' as const, label: 'Cash via Driver'},
+                              ].map(opt => (
+                                <TouchableOpacity
+                                  key={opt.value}
+                                  style={[
+                                    codPayoutMethod === opt.value
+                                      ? styles.actionBtnPrimary
+                                      : styles.actionBtnSecondary,
+                                  ]}
+                                  onPress={() => setCodPayoutMethod(opt.value)}
+                                  accessibilityRole="radio"
+                                  accessibilityState={{selected: codPayoutMethod === opt.value}}>
+                                  <Text
+                                    style={
+                                      codPayoutMethod === opt.value
+                                        ? styles.actionBtnPrimaryText
+                                        : styles.actionBtnSecondaryText
+                                    }>
+                                    {opt.label}
+                                  </Text>
+                                </TouchableOpacity>
+                              ))}
+                            </View>
+                            <TextInput
+                              accessibilityLabel={`Payout destination for ${payment.id}`}
+                              placeholder={
+                                codPayoutMethod === 'upi'
+                                  ? 'Customer UPI ID (e.g. customer@upi)'
+                                  : codPayoutMethod === 'bank_transfer'
+                                  ? 'Bank account / IFSC note (optional)'
+                                  : 'Driver cash payout note (optional)'
+                              }
+                              placeholderTextColor="#9E9E9E"
+                              autoCapitalize="none"
+                              value={codPayoutInput}
+                              onChangeText={setCodPayoutInput}
+                              style={styles.amountInput}
+                            />
+                          </View>
+                        ) : null}
                         <TextInput
                           accessibilityLabel={`Refund amount for ${payment.id}`}
                           placeholder="Refund amount in ₹"
@@ -872,16 +1059,40 @@ export default function AdminIssueDetailScreen({
                               );
                               return;
                             }
+                            const isCodPayment = String(payment.provider || '').toLowerCase() === 'cod';
+                            const payoutOptions = isCodPayment
+                              ? {
+                                  payoutMethod: codPayoutMethod,
+                                  payoutDestination: codPayoutInput.trim()
+                                    ? codPayoutMethod === 'upi'
+                                      ? {upiId: codPayoutInput.trim()}
+                                      : codPayoutMethod === 'bank_transfer'
+                                      ? {accountHolder: codPayoutInput.trim()}
+                                      : {driverNote: codPayoutInput.trim()}
+                                    : undefined,
+                                }
+                              : undefined;
                             handleRefundAction(
                               () =>
-                                requestAdminRefund(
-                                  accessToken,
-                                  orderId,
-                                  payment.id,
-                                  parsedAmount,
-                                  effectiveNotes,
-                                ),
-                              'Refund request created.',
+                                payoutOptions
+                                  ? requestAdminRefund(
+                                      accessToken,
+                                      orderId,
+                                      payment.id,
+                                      parsedAmount,
+                                      effectiveNotes,
+                                      payoutOptions,
+                                    )
+                                  : requestAdminRefund(
+                                      accessToken,
+                                      orderId,
+                                      payment.id,
+                                      parsedAmount,
+                                      effectiveNotes,
+                                    ),
+                              isCodPayment
+                                ? 'COD refund created as Pending Payout.'
+                                : 'Refund request created.',
                               'Unable to submit refund request. Please try again.',
                             );
                           }}
@@ -1011,9 +1222,18 @@ export default function AdminIssueDetailScreen({
                       No online payment was collected electronically. Select the offline reimbursement
                       method and provide a decision note to record this reimbursement in the audit trail.
                     </Text>
+                    {primaryClaim?.payout_method && primaryClaim?.payout_details ? (
+                      <View style={{backgroundColor: '#ECFDF5', borderRadius: 8, padding: 8, marginTop: 6, marginBottom: 6}}>
+                        <Text style={{fontSize: 12, fontWeight: '700', color: '#065F46'}}>
+                          {primaryClaim.payout_method === 'upi'
+                            ? `Customer Requested UPI ID: ${primaryClaim.payout_details.upiId || 'Provided'}`
+                            : `Customer Requested Bank: ${primaryClaim.payout_details.accountHolder || ''} ••••${primaryClaim.payout_details.accountLast4 || ''} (${primaryClaim.payout_details.ifsc || ''})`}
+                        </Text>
+                      </View>
+                    ) : null}
                     <Text style={styles.inputFieldLabel}>Reimbursement Method:</Text>
                     <View style={styles.methodSelectorRow}>
-                      {(['cash', 'upi', 'bank_transfer', 'store_credit'] as ManualMethod[]).map(
+                      {(['upi', 'bank_transfer', 'cash'] as ManualMethod[]).map(
                         m => (
                           <TouchableOpacity
                             key={m}
@@ -1035,6 +1255,64 @@ export default function AdminIssueDetailScreen({
                         ),
                       )}
                     </View>
+                    {manualMethod === 'upi' ? (
+                      <View style={{gap: 6, marginTop: 8}}>
+                        <Text style={styles.inputFieldLabel}>Customer UPI ID:</Text>
+                        <TextInput
+                          accessibilityLabel="Manual reimbursement UPI ID"
+                          placeholder="customer@upi"
+                          placeholderTextColor="#9E9E9E"
+                          autoCapitalize="none"
+                          value={manualUpiId}
+                          onChangeText={setManualUpiId}
+                          style={styles.modalInput}
+                        />
+                        <Text style={styles.inputFieldLabel}>UPI Transaction / UTR Reference:</Text>
+                        <TextInput
+                          accessibilityLabel="Manual reimbursement UTR reference"
+                          placeholder="Enter 12-digit UTR / transaction reference"
+                          placeholderTextColor="#9E9E9E"
+                          value={manualUtrReference}
+                          onChangeText={setManualUtrReference}
+                          style={styles.modalInput}
+                        />
+                      </View>
+                    ) : null}
+                    {manualMethod === 'bank_transfer' ? (
+                      <View style={{gap: 6, marginTop: 8}}>
+                        <Text style={styles.inputFieldLabel}>Account Holder / Masked Account & IFSC:</Text>
+                        <TextInput
+                          accessibilityLabel="Manual reimbursement bank details"
+                          placeholder="Account Holder ••••1234 (IFSC)"
+                          placeholderTextColor="#9E9E9E"
+                          value={manualBankDetails}
+                          onChangeText={setManualBankDetails}
+                          style={styles.modalInput}
+                        />
+                        <Text style={styles.inputFieldLabel}>IMPS/NEFT UTR Reference:</Text>
+                        <TextInput
+                          accessibilityLabel="Manual reimbursement bank UTR reference"
+                          placeholder="Enter IMPS/NEFT UTR reference"
+                          placeholderTextColor="#9E9E9E"
+                          value={manualUtrReference}
+                          onChangeText={setManualUtrReference}
+                          style={styles.modalInput}
+                        />
+                      </View>
+                    ) : null}
+                    {manualMethod === 'cash' ? (
+                      <View style={{gap: 6, marginTop: 8}}>
+                        <Text style={styles.inputFieldLabel}>Driver / Handover Note:</Text>
+                        <TextInput
+                          accessibilityLabel="Manual reimbursement driver cash note"
+                          placeholder="Driver name / cash handover note"
+                          placeholderTextColor="#9E9E9E"
+                          value={manualCashNote}
+                          onChangeText={setManualCashNote}
+                          style={styles.modalInput}
+                        />
+                      </View>
+                    ) : null}
                   </View>
                 ) : null}
 
@@ -1361,6 +1639,22 @@ const styles = StyleSheet.create({
   statusBadgeTextApproved: {color: '#92400E'},
   statusBadgeTextRejected: {color: '#991B1B'},
   statusBadgeTextResolved: {color: '#166534'},
+  actionBtnSecondary: {
+    flex: 1,
+    backgroundColor: '#F3F4F6',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionBtnSecondaryText: {
+    color: '#1F2937',
+    fontWeight: '700',
+    fontSize: 13,
+  },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.7)',

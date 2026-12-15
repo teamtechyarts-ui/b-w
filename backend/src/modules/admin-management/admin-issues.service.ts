@@ -77,9 +77,9 @@ export class AdminIssuesService {
 
     const resolvedOrderId = order.id;
     const [claims, payments, cancellation, audit] = await Promise.all([
-      this.db.from('customer_order_claims').select('id,order_id,claim_type,description,status,resolution_notes,reviewed_at,created_at,customer_claim_photos(id,storage_path,created_at)')
+      this.db.from('customer_order_claims').select('id,order_id,claim_type,description,status,resolution_notes,reviewed_at,created_at,payout_method,payout_details,customer_claim_photos(id,storage_path,created_at)')
         .eq('order_id', resolvedOrderId).order('created_at', {ascending: false}),
-      this.db.from('payment_orders').select('id,order_id,provider,amount,currency,status,paid_at,provider_payment_id,refund_requests(id,amount,reason,status,is_cancellation_refund,created_at,approved_at,processed_at)')
+      this.db.from('payment_orders').select('id,order_id,provider,amount,currency,status,paid_at,provider_payment_id,refund_requests(id,amount,reason,status,is_cancellation_refund,created_at,approved_at,processed_at,payout_method,payout_destination,utr_reference,settled_at,settled_by)')
         .eq('order_id', resolvedOrderId).order('created_at', {ascending: false}),
       this.db.from('order_status_history').select('id,from_status,to_status,reason,changed_by,created_at')
         .eq('order_id', resolvedOrderId).eq('to_status', 'cancelled').order('created_at', {ascending: false}),
@@ -104,7 +104,7 @@ export class AdminIssuesService {
     }))); 
     const paymentRows = (payments.data ?? []).map(payment => {
       const committed = (payment.refund_requests ?? []).filter(refund =>
-        ['requested','under_review','approved','processing','completed'].includes(refund.status))
+        ['requested','under_review','approved','processing','pending_payout','completed'].includes(refund.status))
         .reduce((sum, refund) => sum + Number(refund.amount), 0);
       return {...payment, refundableAmount: ['paid','partially_refunded'].includes(payment.status) && payment.provider_payment_id
         ? Math.max(0, Math.round((Number(payment.amount) - committed) * 100) / 100) : 0};
@@ -120,7 +120,7 @@ export class AdminIssuesService {
       let codRefunds: any[] = [];
       if (txIds.length > 0) {
         const { data: rfs } = await this.db.from('refund_requests')
-          .select('id,amount,reason,status,is_cancellation_refund,created_at,approved_at,processed_at,payment_transaction_id')
+          .select('id,amount,reason,status,is_cancellation_refund,created_at,approved_at,processed_at,payment_transaction_id,payout_method,payout_destination,utr_reference,settled_at,settled_by')
           .in('payment_transaction_id', txIds)
           .order('created_at', { ascending: false });
         codRefunds = rfs ?? [];
@@ -128,8 +128,16 @@ export class AdminIssuesService {
 
       const totalOrderAmount = Number(order.total_amount || 0);
       const committed = codRefunds
-        .filter(r => ['requested', 'under_review', 'approved', 'processing', 'completed'].includes(r.status))
+        .filter(r => ['requested', 'under_review', 'approved', 'processing', 'pending_payout', 'completed'].includes(r.status))
         .reduce((sum, r) => sum + Number(r.amount), 0);
+      const hasCompletedTx = (txRows ?? []).some(t =>
+        ['completed', 'paid', 'captured'].includes(String(t.status || '').toLowerCase()),
+      );
+      const isDeliveredOrder = ['delivered', 'claim_period_active', 'completed'].includes(
+        String(order.current_status || '').toLowerCase(),
+      );
+      const isCodOrder = String(order.payment_method || '').toLowerCase() === 'cod';
+      const isCollected = !isCodOrder || hasCompletedTx || isDeliveredOrder;
 
       paymentRows.push({
         id: txIds[0] || `tx-${resolvedOrderId}`,
@@ -137,10 +145,10 @@ export class AdminIssuesService {
         provider: order.payment_method || 'cod',
         amount: totalOrderAmount,
         currency: 'INR',
-        status: order.payment_method === 'cod' ? 'paid' : 'completed',
+        status: isCollected ? (isCodOrder ? 'paid' : 'completed') : 'pending_collection',
         paid_at: null,
         provider_payment_id: null,
-        refundableAmount: Math.max(0, Math.round((totalOrderAmount - committed) * 100) / 100),
+        refundableAmount: isCollected ? Math.max(0, Math.round((totalOrderAmount - committed) * 100) / 100) : 0,
         refund_requests: codRefunds,
       });
 
@@ -443,33 +451,178 @@ export class AdminIssuesService {
   }
 
   private async paymentForOrder(orderId: string, paymentId: string) {
-    const {data, error} = await this.db.from('payment_orders').select('id,order_id,provider,status')
+    const isSyntheticCodId = paymentId === `tx-${orderId}` || paymentId === `cod:${orderId}`;
+    if (!isSyntheticCodId && (paymentId.startsWith('tx-') || paymentId.startsWith('cod:'))) {
+      throw new NotFoundException('Payment does not belong to this order');
+    }
+
+    if (isSyntheticCodId) {
+      const {data: existingTx} = await this.db
+        .from('payment_transactions')
+        .select('id,order_id,payment_method,status,amount')
+        .eq('order_id', orderId)
+        .order('created_at', {ascending: false})
+        .limit(1)
+        .maybeSingle();
+      if (existingTx) {
+        if (!['completed', 'paid', 'captured'].includes(String(existingTx.status || '').toLowerCase())) {
+          throw new ConflictException(
+            'COD payment has not been collected yet. Cancel or void the order instead of issuing a monetary refund.',
+          );
+        }
+        return {
+          id: existingTx.id,
+          order_id: existingTx.order_id,
+          provider: existingTx.payment_method || 'cod',
+          status: existingTx.status,
+          amount: existingTx.amount,
+          isTransaction: true,
+        };
+      }
+
+      const {data: order} = await this.db
+        .from('orders')
+        .select('id,customer_id,total_amount,payment_method,current_status')
+        .eq('id', orderId)
+        .maybeSingle();
+      if (!order) {
+        throw new NotFoundException('Order not found');
+      }
+      if (
+        String(order.payment_method || '').toLowerCase() === 'cod' &&
+        !['delivered', 'claim_period_active', 'completed'].includes(String(order.current_status || '').toLowerCase())
+      ) {
+        throw new ConflictException(
+          'COD payment has not been collected yet. Cancel or void the order instead of issuing a monetary refund.',
+        );
+      }
+
+      const {data: newTx, error: newTxErr} = await this.db
+        .from('payment_transactions')
+        .insert({
+          order_id: orderId,
+          customer_id: order.customer_id,
+          amount: Number(order.total_amount || 0),
+          currency: 'INR',
+          payment_method: order.payment_method || 'cod',
+          status: 'completed',
+        })
+        .select('id,order_id,payment_method,status,amount')
+        .single();
+      if (newTxErr || !newTx) {
+        throw new BadRequestException(newTxErr?.message ?? 'Unable to initialize COD payment transaction');
+      }
+      return {
+        id: newTx.id,
+        order_id: newTx.order_id,
+        provider: newTx.payment_method || 'cod',
+        status: newTx.status,
+        amount: newTx.amount,
+        isTransaction: true,
+      };
+    }
+
+    const {data} = await this.db.from('payment_orders').select('id,order_id,provider,status')
       .eq('id', paymentId).eq('order_id', orderId).maybeSingle();
     if (data) {
       if (process.env.NODE_ENV !== 'production' && data.provider !== 'mock' && data.provider !== 'razorpay')
         throw new ConflictException('Development refunds require a mock or razorpay payment');
       return {...data, isTransaction: false};
     }
-    const {data: tx} = await this.db.from('payment_transactions').select('id,order_id,payment_method,status')
+    const {data: tx} = await this.db.from('payment_transactions').select('id,order_id,payment_method,status,amount')
       .eq('id', paymentId).eq('order_id', orderId).maybeSingle();
     if (tx) {
-      return {id: tx.id, order_id: tx.order_id, provider: tx.payment_method || 'cod', status: tx.status, isTransaction: true};
+      if (!['completed', 'paid', 'captured'].includes(String(tx.status || '').toLowerCase())) {
+        throw new ConflictException(
+          'COD payment has not been collected yet. Cancel or void the order instead of issuing a monetary refund.',
+        );
+      }
+      return {id: tx.id, order_id: tx.order_id, provider: tx.payment_method || 'cod', status: tx.status, amount: tx.amount, isTransaction: true};
     }
     throw new NotFoundException('Payment does not belong to this order');
   }
 
-  async requestRefund(actor: string, orderId: string, paymentId: string, amount: number, reason: string) {
-    const payment = await this.paymentForOrder(orderId, paymentId);
+  private normalizeCodPayout(
+    payoutMethod?: 'upi' | 'bank_transfer' | 'cash_driver',
+    payoutDestination?: Record<string, any>,
+  ): { payoutMethod: 'upi' | 'bank_transfer' | 'cash_driver'; payoutDestination: Record<string, any> | null } {
+    const method = payoutMethod ?? 'upi';
+    if (!['upi', 'bank_transfer', 'cash_driver'].includes(method)) {
+      throw new BadRequestException('Invalid COD payout method');
+    }
+    if (!payoutDestination || Object.keys(payoutDestination).length === 0) {
+      return { payoutMethod: method, payoutDestination: null };
+    }
+    if (method === 'upi') {
+      const upiId = String(payoutDestination.upiId ?? '').trim();
+      if (upiId && !/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/.test(upiId)) {
+        throw new BadRequestException('Enter a valid UPI ID (e.g. customer@upi)');
+      }
+      return { payoutMethod: 'upi', payoutDestination: upiId ? { upiId } : null };
+    }
+    if (method === 'bank_transfer') {
+      const accountHolder = String(payoutDestination.accountHolder ?? '').trim();
+      const rawAcc = String(payoutDestination.accountNumber ?? payoutDestination.accountLast4 ?? '').replace(/\D/g, '');
+      const ifsc = String(payoutDestination.ifsc ?? '').trim().toUpperCase();
+      if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+        throw new BadRequestException('Enter a valid 11-character IFSC code');
+      }
+      return {
+        payoutMethod: 'bank_transfer',
+        payoutDestination: {
+          ...(accountHolder ? { accountHolder } : {}),
+          ...(rawAcc.length >= 4 ? { accountLast4: rawAcc.slice(-4) } : {}),
+          ...(ifsc ? { ifsc } : {}),
+        },
+      };
+    }
+    const driverNote = String(payoutDestination.driverNote ?? '').trim();
+    return {
+      payoutMethod: 'cash_driver',
+      payoutDestination: driverNote ? { driverNote } : null,
+    };
+  }
+
+  async requestRefund(
+    actor: string,
+    orderId: string,
+    paymentId: string,
+    amount: number,
+    reason: string,
+    payoutOptions?: {
+      payoutMethod?: 'upi' | 'bank_transfer' | 'cash_driver';
+      payoutDestination?: Record<string, any>;
+    },
+  ) {
     if (!Number.isFinite(amount) || amount <= 0 || Math.abs(Math.round(amount * 100) - amount * 100) > 0.000001)
       throw new BadRequestException('Enter a positive refund amount in rupees');
     const notes = this.notes(reason);
+    const payment = await this.paymentForOrder(orderId, paymentId);
 
     if (payment.isTransaction) {
+      const {data: existingRefunds} = await this.db
+        .from('refund_requests')
+        .select('amount,status')
+        .eq('payment_transaction_id', payment.id);
+      const committed = (existingRefunds ?? [])
+        .filter((r: any) => ['requested', 'under_review', 'approved', 'processing', 'pending_payout', 'completed'].includes(r.status))
+        .reduce((sum: number, r: any) => sum + Number(r.amount || 0), 0);
+      const totalAmount = Number((payment as any).amount ?? 0);
+      if (totalAmount > 0) {
+        const refundableAmount = Math.max(0, Math.round((totalAmount - committed) * 100) / 100);
+        if (amount > refundableAmount) {
+          throw new BadRequestException(`Refund amount exceeds available refundable amount (₹${refundableAmount.toFixed(2)})`);
+        }
+      }
+
+      const payout = this.normalizeCodPayout(payoutOptions?.payoutMethod, payoutOptions?.payoutDestination);
       const {data: refund, error: refundErr} = await this.db.from('refund_requests').insert({
-        payment_transaction_id: paymentId,
+        payment_transaction_id: payment.id,
         amount,
         reason: notes,
-        status: 'requested',
+        status: 'pending_payout',
+        payout_method: payout.payoutMethod,
+        payout_destination: payout.payoutDestination,
         is_cancellation_refund: false,
       }).select().single();
 
@@ -482,7 +635,7 @@ export class AdminIssuesService {
           refund_id: refund.id,
           action: 'refund_request',
           notes,
-          after_status: 'requested',
+          after_status: 'pending_payout',
         });
       } catch (auditErr) {
         console.warn('[ADMIN_REFUND_AUDIT_WARNING]', auditErr);
@@ -573,7 +726,7 @@ export class AdminIssuesService {
 
   private async refundForOrder(orderId: string, refundId: string) {
     const {data, error} = await this.db.from('refund_requests')
-      .select('id,payment_order_id,payment_transaction_id,amount,status,reason')
+      .select('id,payment_order_id,payment_transaction_id,amount,status,reason,payout_method,payout_destination,utr_reference')
       .eq('id', refundId).maybeSingle();
     if (error || !data) throw new NotFoundException('Refund not found');
     
@@ -744,6 +897,146 @@ export class AdminIssuesService {
     } catch {}
 
     return completedRefund;
+  }
+
+  async settleRefund(
+    actor: string,
+    orderId: string | null,
+    refundId: string,
+    utrReference?: string,
+    notes?: string,
+  ) {
+    let refund: any;
+    let resolvedOrderId = orderId;
+
+    if (resolvedOrderId) {
+      refund = await this.refundForOrder(resolvedOrderId, refundId);
+    } else {
+      const {data, error} = await this.db
+        .from('refund_requests')
+        .select('id,payment_order_id,payment_transaction_id,amount,status,reason,payout_method,payout_destination,utr_reference')
+        .eq('id', refundId)
+        .maybeSingle();
+      if (error || !data) throw new NotFoundException('Refund not found');
+      refund = data;
+      if (data.payment_transaction_id) {
+        const {data: tx} = await this.db
+          .from('payment_transactions')
+          .select('order_id')
+          .eq('id', data.payment_transaction_id)
+          .maybeSingle();
+        resolvedOrderId = tx?.order_id ?? null;
+      } else if (data.payment_order_id) {
+        const {data: po} = await this.db
+          .from('payment_orders')
+          .select('order_id')
+          .eq('id', data.payment_order_id)
+          .maybeSingle();
+        resolvedOrderId = po?.order_id ?? null;
+      }
+    }
+
+    if (['completed', 'processed'].includes(refund.status)) {
+      return { ...refund, duplicate: true };
+    }
+    if (!['pending_payout', 'approved', 'processing'].includes(refund.status)) {
+      throw new ConflictException(
+        `Refund must be pending payout or approved before settlement (current status: ${refund.status})`,
+      );
+    }
+
+    const cleanUtr = (utrReference ?? '').trim();
+    const payoutMethod = refund.payout_method || 'upi';
+    if (['upi', 'bank_transfer'].includes(payoutMethod) && cleanUtr.length < 6) {
+      throw new BadRequestException(
+        'Enter a valid UTR / transaction reference (minimum 6 characters)',
+      );
+    }
+
+    const validNotes = notes?.trim()
+      ? this.notes(notes)
+      : cleanUtr
+        ? `COD refund settled (UTR: ${cleanUtr})`
+        : 'COD refund settled via driver cash handover';
+    const now = new Date().toISOString();
+
+    const {data: settledRefund, error: settleErr} = await this.db
+      .from('refund_requests')
+      .update({
+        status: 'completed',
+        utr_reference: cleanUtr || null,
+        settled_at: now,
+        settled_by: actor,
+        processed_at: now,
+        decision_notes: validNotes,
+      })
+      .eq('id', refundId)
+      .select()
+      .single();
+
+    if (settleErr || !settledRefund) {
+      throw new BadRequestException(settleErr?.message ?? 'Unable to settle refund');
+    }
+
+    try {
+      await this.db.from('admin_issue_decision_audit').insert({
+        actor_profile_id: actor,
+        order_id: resolvedOrderId,
+        refund_id: refundId,
+        action: 'refund_settle_cod',
+        notes: validNotes,
+        before_status: refund.status,
+        after_status: 'completed',
+      });
+    } catch (auditErr) {
+      console.warn('[ADMIN_REFUND_SETTLE_AUDIT_WARNING]', auditErr);
+    }
+
+    if (resolvedOrderId) {
+      try {
+        const {data: orderRow} = await this.db
+          .from('orders')
+          .select('order_number,customer_id,customers(profile_id)')
+          .eq('id', resolvedOrderId)
+          .maybeSingle();
+        const profileId = (orderRow as any)?.customers?.profile_id;
+        const orderNumber = (orderRow as any)?.order_number || resolvedOrderId;
+        const amountStr = Number(refund.amount || 0).toFixed(2);
+        const body = cleanUtr
+          ? `Your refund of ₹${amountStr} for order ${orderNumber} has been settled. UTR Reference: ${cleanUtr}.`
+          : `Your refund of ₹${amountStr} for order ${orderNumber} has been settled.`;
+
+        if (profileId && typeof (this.supabase as any)?.createAndBroadcastNotification === 'function') {
+          await (this.supabase as any).createAndBroadcastNotification({
+            profileId,
+            orderId: resolvedOrderId,
+            notificationType: 'refund.settled',
+            title: 'Refund Settled',
+            body,
+            data: { orderId: resolvedOrderId, refundId, utrReference: cleanUtr || null },
+            channels: [`customer:${profileId}`, `user:${profileId}`],
+          });
+        }
+      } catch (notifErr) {
+        console.warn('[ADMIN_REFUND_SETTLE_NOTIF_WARNING]', notifErr);
+      }
+
+      try {
+        if (typeof (this.supabase as any)?.broadcastEvent === 'function') {
+          const payload = {
+            eventType: 'REFUND_COMPLETED',
+            entityId: refundId,
+            orderId: resolvedOrderId,
+            refund: settledRefund,
+            timestamp: now,
+          };
+          await this.supabase.broadcastEvent('admin:operations', 'REFUND_COMPLETED', payload);
+          await this.supabase.broadcastEvent(`order:${resolvedOrderId}`, 'REFUND_COMPLETED', payload);
+        }
+      } catch {}
+    }
+
+    return settledRefund;
   }
 
   async rejectRefund(actor: string, orderId: string, refundId: string, notes: string) {

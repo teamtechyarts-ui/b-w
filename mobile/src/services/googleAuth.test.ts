@@ -153,6 +153,7 @@ describe('googleAuth', () => {
     const result = await signInWithGoogle();
     expect(GoogleSignin.configure).toHaveBeenCalledWith({
       webClientId: 'test-web-client-id.apps.googleusercontent.com',
+      offlineAccess: false,
       scopes: ['email', 'profile'],
     });
     expect(GoogleSignin.hasPlayServices).toHaveBeenCalled();

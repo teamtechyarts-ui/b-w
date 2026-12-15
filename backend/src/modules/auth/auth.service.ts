@@ -727,11 +727,14 @@ export class AuthService {
     const fullName =
       (data.user.user_metadata?.full_name as string | undefined) ||
       (data.user.user_metadata?.name as string | undefined);
+    const avatarUrl =
+      (data.user.user_metadata?.avatar_url as string | undefined) ||
+      (data.user.user_metadata?.picture as string | undefined);
     const phone =
       data.user.phone ||
       (data.user.user_metadata?.phone as string | undefined);
 
-    const profile = await this.ensureProfile(data.user.id, phone, fullName);
+    const profile = await this.ensureProfile(data.user.id, phone, fullName, avatarUrl);
 
     if (profile.accountRole !== 'customer') {
       throw new ForbiddenException(
@@ -746,7 +749,10 @@ export class AuthService {
         email: data.user.email,
         phone: phone || null,
       },
-      profile,
+      profile: {
+        ...profile,
+        email: data.user.email ?? (profile as any).email ?? null,
+      },
     };
   }
 
@@ -782,17 +788,44 @@ export class AuthService {
 
   private cachedCustomerRoleId: string | null = null;
 
-  async ensureProfile(id: string, phone?: string, fullName?: string) {
+  async ensureProfile(id: string, phone?: string, fullName?: string, avatarUrl?: string) {
     // Trusted provisioning is scoped exclusively to the verified Auth user.
     const db = this.s.admin;
+    const cleanFullName = fullName?.trim() || undefined;
+    const cleanAvatarUrl = avatarUrl?.trim() || undefined;
     const { error: insertError } = await db.from('profiles').upsert(
-      { id, phone: phone || null, ...(fullName ? { full_name: fullName } : {}) },
+      {
+        id,
+        phone: phone || null,
+        ...(cleanFullName ? { full_name: cleanFullName } : {}),
+        ...(cleanAvatarUrl ? { avatar_path: cleanAvatarUrl } : {}),
+      },
       { onConflict: 'id', ignoreDuplicates: true },
     );
     if (insertError) throw new BadRequestException(insertError.message);
-    const { data: profile, error } = await db.from('profiles').select('*').eq('id', id).single();
+    let { data: profile, error } = await db.from('profiles').select('*').eq('id', id).single();
     if (error) throw new BadRequestException(error.message);
     if (!profile?.is_active) throw new UnauthorizedException('Inactive or missing profile');
+
+    // Backfill missing or generic placeholder profile metadata from OAuth/signup metadata
+    const existingName = typeof profile.full_name === 'string' ? profile.full_name.trim() : '';
+    const isGenericName = !existingName || ['customer', 'user'].includes(existingName.toLowerCase());
+    const needsNameUpdate = Boolean(cleanFullName && isGenericName);
+    const needsAvatarUpdate = Boolean(cleanAvatarUrl && !profile.avatar_path?.trim());
+    if (needsNameUpdate || needsAvatarUpdate) {
+      const patch: Record<string, string> = {};
+      if (needsNameUpdate && cleanFullName) patch.full_name = cleanFullName;
+      if (needsAvatarUpdate && cleanAvatarUrl) patch.avatar_path = cleanAvatarUrl;
+      const { data: updatedProfile } = await db
+        .from('profiles')
+        .update(patch)
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (updatedProfile) {
+        profile = updatedProfile;
+      }
+    }
 
     const { data: assignments, error: lookupError } = await db.from('profile_roles')
       .select('roles(code)').eq('profile_id', id);
@@ -852,7 +885,18 @@ export class AuthService {
     const { data: roles, error: rolesError } = await this.s.admin.from('profile_roles')
       .select('roles(code,name,role_permissions(permissions(code,name)))').eq('profile_id', userId);
     if (rolesError) throw new BadRequestException(rolesError.message);
-    return { profile, roles: roles || [] };
+
+    let email: string | null = (profile as any)?.email ?? null;
+    if (!email && this.s.admin.auth?.admin?.getUserById) {
+      try {
+        const { data: authData } = await this.s.admin.auth.admin.getUserById(userId);
+        email = authData?.user?.email ?? null;
+      } catch {
+        // Non-blocking fallback when Auth admin lookup is unavailable
+      }
+    }
+
+    return { profile: { ...profile, email }, roles: roles || [] };
   }
 
   getRealtimeConfig() {

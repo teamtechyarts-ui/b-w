@@ -14,6 +14,9 @@ export type AccountDestination =
   | 'privacy';
 
 type Props = {
+  userName?: string | null;
+  userEmail?: string | null;
+  userPhone?: string | null;
   onOpen: (destination: AccountDestination) => void;
   onLogout: () => void;
 };
@@ -61,12 +64,21 @@ const entries: {label: string; detail: string; destination: AccountDestination}[
   },
 ];
 
-export default function AccountScreen({onOpen, onLogout}: Props) {
+export default function AccountScreen({userName, userEmail, userPhone, onOpen, onLogout}: Props) {
+  const hasIdentity = Boolean(userName?.trim() || userEmail?.trim() || userPhone?.trim());
   return (
     <SafeAreaView style={styles.page}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.title}>Account</Text>
         <Text style={styles.subtitle}>Manage your details, savings and support.</Text>
+
+        {hasIdentity ? (
+          <View style={styles.identityCard}>
+            {userName?.trim() ? <Text style={styles.identityName}>{userName.trim()}</Text> : null}
+            {userEmail?.trim() ? <Text style={styles.identityEmail}>{userEmail.trim()}</Text> : null}
+            {userPhone?.trim() ? <Text style={styles.identityPhone}>{userPhone.trim()}</Text> : null}
+          </View>
+        ) : null}
 
         <View style={styles.list}>
           {entries.map(entry => (
@@ -102,6 +114,18 @@ const styles = StyleSheet.create({
   content: {padding: 20, paddingBottom: 38},
   title: {fontSize: 30, fontWeight: '900', color: '#151515'},
   subtitle: {color: '#67635B', marginTop: 5, marginBottom: 20, fontSize: 14},
+  identityCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E1DDD5',
+    backgroundColor: '#fff',
+    padding: 16,
+    marginBottom: 16,
+    gap: 3,
+  },
+  identityName: {fontSize: 17, fontWeight: '800', color: '#151515'},
+  identityEmail: {fontSize: 14, fontWeight: '600', color: '#3D3A34'},
+  identityPhone: {fontSize: 13, color: '#6D685F'},
   list: {
     borderRadius: 16,
     overflow: 'hidden',

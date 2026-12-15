@@ -1,11 +1,50 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { ProvisionStaffDto } from './dto/provision-staff.dto';
 import { getDriverInternalEmail, getFacilityEmployeeInternalEmail, hashDriverPin } from '../auth/driver-pin.util';
 
+const DEFAULT_SYSTEM_ROLES = [
+  { code: 'admin', name: 'Administrator', description: 'Full system control' },
+  { code: 'manager', name: 'Manager', description: 'Operational management' },
+  { code: 'facility_employee', name: 'Facility Employee', description: 'Facility processing access' },
+  { code: 'driver', name: 'Driver', description: 'Pickup and delivery access' },
+  { code: 'customer', name: 'Customer', description: 'Customer application access' },
+] as const;
+
 @Injectable()
-export class StaffService {
+export class StaffService implements OnModuleInit {
+  private readonly logger = new Logger(StaffService.name);
+
   constructor(private readonly supabase: SupabaseService) {}
+
+  async onModuleInit() {
+    await this.ensureDefaultRoles();
+  }
+
+  private async ensureDefaultRoles() {
+    try {
+      const rolesTable: any = this.supabase.admin?.from?.('roles');
+      if (rolesTable && typeof rolesTable.upsert === 'function') {
+        const { error } = await rolesTable.upsert([...DEFAULT_SYSTEM_ROLES], {
+          onConflict: 'code',
+          ignoreDuplicates: true,
+        });
+        if (error) {
+          this.logger.warn(`[STAFF_ROLE_SEED_WARNING] ${error.message}`);
+        }
+      }
+    } catch (err: any) {
+      this.logger.warn(`[STAFF_ROLE_SEED_WARNING] ${err?.message || err}`);
+    }
+  }
 
   private async audit(actorId: string, profileId: string, action: string, detail: Record<string, unknown> = {}) {
     let {error} = await this.supabase.admin.from('admin_staff_action_audit').insert({
@@ -41,14 +80,16 @@ export class StaffService {
   async provision(actorId: string, dto: ProvisionStaffDto) {
     await this.requireAdmin(actorId);
 
-    if (dto.role === 'manager' as any) {
+    const normalizedRole = String(dto.role || '').trim().toLowerCase();
+
+    if (normalizedRole === 'manager') {
       throw new BadRequestException('Manager role is no longer available');
     }
 
     let pinHash: string | undefined;
     let internalEmail: string | undefined;
 
-    if (dto.role === 'driver') {
+    if (normalizedRole === 'driver') {
       if (dto.facilityId) {
         throw new BadRequestException('Driver provisioning does not accept a facility');
       }
@@ -57,7 +98,7 @@ export class StaffService {
       }
       pinHash = hashDriverPin(dto.pin);
       internalEmail = getDriverInternalEmail(dto.phone);
-    } else if (dto.role === 'facility_employee') {
+    } else if (normalizedRole === 'facility_employee') {
       if (!dto.facilityId) throw new BadRequestException('Active facility is required');
       const { data: facility, error } = await this.supabase.admin.from('facilities')
         .select('id,is_active').eq('id', dto.facilityId).maybeSingle();
@@ -71,7 +112,10 @@ export class StaffService {
       throw new BadRequestException('Invalid staff role');
     }
 
-    // Create identity in Supabase Auth
+    const db = this.supabase.admin;
+    const authAdmin: any = db.auth.admin;
+
+    // Create identity in Supabase Auth (or recover an orphaned inactive partial account)
     const createPayload: any = {
       phone: dto.phone,
       phone_confirm: true,
@@ -80,52 +124,232 @@ export class StaffService {
       email_confirm: true,
       password: dto.pin,
       app_metadata: {
-        ...(dto.role === 'driver' ? { driver_pin_hash: pinHash } : { employee_pin_hash: pinHash }),
+        ...(normalizedRole === 'driver' ? { driver_pin_hash: pinHash } : { employee_pin_hash: pinHash }),
         provider: 'phone',
       },
     };
 
-    const { data: created, error: createError } = await this.supabase.admin.auth.admin.createUser(createPayload);
-    if (createError || !created.user) throw new ConflictException('Phone already exists or account could not be provisioned');
-    const id = created.user.id;
-    const db = this.supabase.admin;
-    const { error: profileError } = await db.from('profiles').update({
-      full_name: dto.fullName.trim(), phone: dto.phone, is_active: false,
-    }).eq('id', id);
-    if (profileError) throw new BadRequestException('Staff profile setup failed; account remains inactive');
-    const { data: role, error: roleError } = await db.from('roles')
-      .select('id').eq('code', dto.role).single();
-    if (roleError || !role) throw new BadRequestException('Staff role unavailable; account remains inactive');
-    const { error: assignmentError } = await db.from('profile_roles')
-      .insert({ profile_id: id, role_id: role.id });
-    if (assignmentError) throw new BadRequestException('Staff role setup failed; account remains inactive');
+    let id: string;
+    let createdNewAuthUser = false;
 
-    if (dto.role === 'driver') {
-      // Attempt insert with driver_pin_hash if column exists, fallback cleanly if not yet applied to remote DB
-      const driverWithHash = await db.from('drivers').insert({
-        profile_id: id, is_active: true, is_available: false, driver_pin_hash: pinHash,
-      }).select('id').single();
-      if (driverWithHash.error) {
-        const fallback = await db.from('drivers').insert({
-          profile_id: id, is_active: true, is_available: false,
-        }).select('id').single();
-        if (fallback.error || !fallback.data) throw new BadRequestException('Staff record setup failed; account remains inactive');
-      }
+    const { data: created, error: createError } = await authAdmin.createUser(createPayload);
+    if (!createError && created?.user) {
+      id = created.user.id;
+      createdNewAuthUser = true;
     } else {
-      const facilityEmp = await db.from('facility_employees').insert({
-        profile_id: id, facility_id: dto.facilityId, employee_role: dto.role, is_active: true,
-      }).select('id').single();
-      if (facilityEmp.error || !facilityEmp.data) throw new BadRequestException('Staff record setup failed; account remains inactive');
+      // Check whether an earlier failed provisioning left an inactive or profile-less Auth account
+      const digitsOnlyPhone = dto.phone.replace(/\D/g, '');
+      const { data: existingProfile } = await db
+        .from('profiles')
+        .select('id, is_active')
+        .eq('phone', dto.phone)
+        .maybeSingle();
+
+      if (existingProfile?.is_active === true) {
+        throw new ConflictException(
+          'This phone number is already registered to an existing account.',
+        );
+      }
+
+      let recoverableId: string | null =
+        existingProfile?.id && existingProfile.is_active === false
+          ? existingProfile.id
+          : null;
+
+      if (!recoverableId && typeof authAdmin.listUsers === 'function') {
+        const { data: listed } = await authAdmin.listUsers({ page: 1, perPage: 1000 });
+        const matchedAuthUser = (listed?.users ?? []).find((u: any) => {
+          const uPhoneDigits = String(u?.phone || '').replace(/\D/g, '');
+          return (
+            u?.phone === dto.phone ||
+            (digitsOnlyPhone && uPhoneDigits === digitsOnlyPhone) ||
+            (internalEmail && u?.email === internalEmail)
+          );
+        });
+
+        if (matchedAuthUser?.id) {
+          const { data: authUserProfile } = await db
+            .from('profiles')
+            .select('id, is_active')
+            .eq('id', matchedAuthUser.id)
+            .maybeSingle();
+
+          if (authUserProfile?.is_active === true) {
+            throw new ConflictException(
+              'This phone number is already registered to an existing account.',
+            );
+          }
+          recoverableId = matchedAuthUser.id;
+        }
+      }
+
+      if (!recoverableId) {
+        throw new ConflictException(
+          'This phone number is already registered to an existing account.',
+        );
+      }
+
+      this.logger.warn(
+        `[STAFF_PROVISION_RECOVER] Recovering orphaned auth/inactive account ${recoverableId} for ${dto.phone}`,
+      );
+      id = recoverableId;
+
+      if (typeof authAdmin.updateUserById === 'function') {
+        const { error: updateAuthErr } = await authAdmin.updateUserById(id, {
+          email: internalEmail,
+          email_confirm: true,
+          phone: dto.phone,
+          phone_confirm: true,
+          password: dto.pin,
+          ban_duration: 'none',
+          user_metadata: createPayload.user_metadata,
+          app_metadata: createPayload.app_metadata,
+        });
+        if (updateAuthErr) {
+          this.logger.error(
+            `[STAFF_PROVISION_AUTH_UPDATE_ERROR] id=${id} msg=${updateAuthErr.message}`,
+          );
+          throw new ConflictException(
+            'This phone number is already registered to an existing account.',
+          );
+        }
+      }
     }
 
-    const { error: activateError } = await db.from('profiles').update({ is_active: true }).eq('id', id);
-    if (activateError) throw new BadRequestException('Staff activation failed; account remains inactive');
-    await this.audit(actorId, id, 'provision', {role: dto.role, facilityId: dto.facilityId ?? null});
+    try {
+      const profilesTable: any = db.from('profiles');
+      const { data: upsertedProfile, error: profileError } =
+        typeof profilesTable.upsert === 'function'
+          ? await profilesTable
+              .upsert(
+                {
+                  id,
+                  full_name: dto.fullName.trim(),
+                  phone: dto.phone,
+                  is_active: false,
+                },
+                { onConflict: 'id' },
+              )
+              .select('id')
+              .single()
+          : await profilesTable
+              .update({
+                full_name: dto.fullName.trim(),
+                phone: dto.phone,
+                is_active: false,
+              })
+              .eq('id', id)
+              .select('id')
+              .single();
+
+      if (profileError || !upsertedProfile?.id) {
+        this.logger.error(
+          `[STAFF_PROFILE_SETUP_ERROR] id=${id} code=${profileError?.code} msg=${profileError?.message}`,
+        );
+        throw new BadRequestException(
+          `Staff profile setup failed: ${profileError?.message || 'unable to persist profile row'}`,
+        );
+      }
+
+      let { data: role, error: roleError } = await db
+        .from('roles')
+        .select('id')
+        .eq('code', normalizedRole)
+        .maybeSingle();
+
+      if (!role && !roleError) {
+        const roleMeta = DEFAULT_SYSTEM_ROLES.find(r => r.code === normalizedRole);
+        const rolesTable: any = db.from('roles');
+        if (roleMeta && typeof rolesTable.upsert === 'function') {
+          await rolesTable.upsert(roleMeta, { onConflict: 'code', ignoreDuplicates: true });
+          const retried = await db.from('roles').select('id').eq('code', normalizedRole).maybeSingle();
+          role = retried.data;
+          roleError = retried.error;
+        }
+      }
+
+      if (roleError || !role) {
+        this.logger.error(
+          `[STAFF_ROLE_LOOKUP_ERROR] id=${id} role=${normalizedRole} code=${roleError?.code} msg=${roleError?.message}`,
+        );
+        throw new BadRequestException(
+          `Staff role "${normalizedRole}" unavailable in database`,
+        );
+      }
+
+      const profileRolesTable: any = db.from('profile_roles');
+      const { error: assignmentError } =
+        typeof profileRolesTable.upsert === 'function'
+          ? await profileRolesTable.upsert(
+              { profile_id: id, role_id: role.id },
+              { onConflict: 'profile_id,role_id', ignoreDuplicates: true },
+            )
+          : await profileRolesTable.insert({ profile_id: id, role_id: role.id });
+
+      if (assignmentError && assignmentError.code !== '23505') {
+        this.logger.error(
+          `[STAFF_ROLE_ASSIGN_ERROR] id=${id} role=${normalizedRole} code=${assignmentError.code} msg=${assignmentError.message} details=${assignmentError.details || ''}`,
+        );
+        throw new BadRequestException(
+          `Staff role setup failed: ${assignmentError.message || 'role assignment error'}`,
+        );
+      }
+
+      if (normalizedRole === 'driver') {
+        // Attempt insert with driver_pin_hash if column exists, fallback cleanly if not yet applied to remote DB
+        const driverWithHash = await db.from('drivers').insert({
+          profile_id: id, is_active: true, is_available: false, max_concurrent_jobs: 10, driver_pin_hash: pinHash,
+        }).select('id').single();
+        if (driverWithHash.error) {
+          const fallback = await db.from('drivers').insert({
+            profile_id: id, is_active: true, is_available: false, max_concurrent_jobs: 10,
+          }).select('id').single();
+          if (fallback.error || !fallback.data) {
+            this.logger.error(
+              `[STAFF_DRIVER_INSERT_ERROR] id=${id} code=${fallback.error?.code} msg=${fallback.error?.message}`,
+            );
+            throw new BadRequestException(
+              `Staff record setup failed: ${fallback.error?.message || 'unable to create driver record'}`,
+            );
+          }
+        }
+      } else {
+        const facilityEmp = await db.from('facility_employees').insert({
+          profile_id: id, facility_id: dto.facilityId, employee_role: normalizedRole, is_active: true,
+        }).select('id').single();
+        if (facilityEmp.error || !facilityEmp.data) {
+          this.logger.error(
+            `[STAFF_FACILITY_INSERT_ERROR] id=${id} code=${facilityEmp.error?.code} msg=${facilityEmp.error?.message}`,
+          );
+          throw new BadRequestException(
+            `Staff record setup failed: ${facilityEmp.error?.message || 'unable to create facility employee record'}`,
+          );
+        }
+      }
+
+      const { error: activateError } = await db.from('profiles').update({ is_active: true }).eq('id', id);
+      if (activateError) {
+        this.logger.error(
+          `[STAFF_ACTIVATE_ERROR] id=${id} code=${activateError.code} msg=${activateError.message}`,
+        );
+        throw new BadRequestException(
+          `Staff activation failed: ${activateError.message || 'unable to activate profile'}`,
+        );
+      }
+    } catch (err) {
+      // Compensating rollback so failed provisioning never leaves an orphaned inactive account
+      if (createdNewAuthUser) {
+        await this.rollbackProvisionedAccount(id);
+      }
+      throw err;
+    }
+
+    await this.audit(actorId, id, 'provision', {role: normalizedRole, facilityId: dto.facilityId ?? null});
 
     return {
       success: true,
-      message: dto.role === 'driver' ? 'Driver created successfully' : 'Facility Employee provisioned successfully',
-      driver: dto.role === 'driver' ? {
+      message: normalizedRole === 'driver' ? 'Driver created successfully' : 'Facility Employee provisioned successfully',
+      driver: normalizedRole === 'driver' ? {
         id,
         fullName: dto.fullName.trim(),
         phone: dto.phone,
@@ -133,9 +357,49 @@ export class StaffService {
         isActive: true,
       } : undefined,
       profileId: id,
-      role: dto.role,
+      role: normalizedRole,
       active: true,
     };
+  }
+
+  private async rollbackProvisionedAccount(profileId: string) {
+    const db = this.supabase.admin;
+    const authAdmin: any = db.auth?.admin;
+    try {
+      const cleanupTables = ['drivers', 'facility_employees', 'profile_roles'];
+      for (const table of cleanupTables) {
+        const tbl: any = db.from(table);
+        if (tbl && typeof tbl.delete === 'function') {
+          const { error: delErr } = await tbl.delete().eq('profile_id', profileId);
+          if (delErr) {
+            this.logger.warn(
+              `[STAFF_PROVISION_ROLLBACK_TABLE_WARNING] table=${table} id=${profileId} msg=${delErr.message}`,
+            );
+          }
+        }
+      }
+      const profilesTbl: any = db.from('profiles');
+      if (profilesTbl && typeof profilesTbl.delete === 'function') {
+        const { error: profDelErr } = await profilesTbl.delete().eq('id', profileId);
+        if (profDelErr) {
+          this.logger.warn(
+            `[STAFF_PROVISION_ROLLBACK_PROFILE_WARNING] id=${profileId} msg=${profDelErr.message}`,
+          );
+        }
+      }
+      if (authAdmin && typeof authAdmin.deleteUser === 'function') {
+        const { error: authDelErr } = await authAdmin.deleteUser(profileId);
+        if (authDelErr) {
+          this.logger.error(
+            `[STAFF_PROVISION_ROLLBACK_AUTH_DELETE_ERROR] id=${profileId} msg=${authDelErr.message}`,
+          );
+        }
+      }
+    } catch (rollbackErr: any) {
+      this.logger.warn(
+        `[STAFF_PROVISION_ROLLBACK_WARNING] id=${profileId} msg=${rollbackErr?.message || rollbackErr}`,
+      );
+    }
   }
 
   async changeStaffPin(actorId: string, profileId: string, newPin: string) {

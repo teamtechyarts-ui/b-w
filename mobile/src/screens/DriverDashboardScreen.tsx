@@ -18,6 +18,7 @@ import AppIcon from '../components/AppIcon';
 import {
   DriverDashboard,
   DriverJob,
+  bulkFacilityHandover,
   claimDriverJob,
   formatDriverAddress,
   getDriverDashboard,
@@ -149,22 +150,40 @@ function JobQueue({
           <Text style={styles.muted}>No {title.toLowerCase()} assigned.</Text>
         </View>
       ) : (
-        activeJobs.map(job => (
-          <View key={job.id} style={styles.card}>
-            <View style={styles.cardTop}>
-              <View
-                style={[
-                  styles.badge,
-                  job.type === 'pickup' ? styles.pickupBadge : styles.deliveryBadge,
-                ]}
-              >
-                <Text style={styles.badgeText}>
-                  {job.type === 'pickup' ? 'PICKUP' : 'DELIVERY'}
+        activeJobs.map((job, index) => {
+          const stopNumber = job.stopSequence ?? index + 1;
+          const pincode = job.pincode ?? job.address?.postal_code ?? null;
+          const isCollectedPickup =
+            job.type === 'pickup' &&
+            ['picked_up', 'in_transit_to_facility'].includes(job.orderStatus);
+          return (
+            <View key={job.id} style={styles.card}>
+              <View style={styles.cardTop}>
+                <View style={styles.badgeRow}>
+                  <View style={styles.stopBadge}>
+                    <Text style={styles.stopBadgeText}>Stop {stopNumber}</Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.badge,
+                      job.type === 'pickup' ? styles.pickupBadge : styles.deliveryBadge,
+                    ]}
+                  >
+                    <Text style={styles.badgeText}>
+                      {job.type === 'pickup' ? 'PICKUP' : 'DELIVERY'}
+                    </Text>
+                  </View>
+                  {pincode ? (
+                    <View style={styles.pincodeBadge}>
+                      <Text style={styles.pincodeBadgeText}>{pincode}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.status}>
+                  {isCollectedPickup ? 'Picked Up • In Custody' : readable(job.assignmentStatus)}
                 </Text>
               </View>
-              <Text style={styles.status}>{readable(job.assignmentStatus)}</Text>
-            </View>
-            <Text style={styles.orderId}>Order ID: {job.orderNumber}</Text>
+              <Text style={styles.orderId}>Order ID: {job.orderNumber}</Text>
             <Text style={styles.meta}>
               Facility: {job.facility?.name ?? 'Facility unavailable'}
             </Text>
@@ -185,8 +204,9 @@ function JobQueue({
             >
               <Text style={styles.primaryText}>{actionLabel(job)} →</Text>
             </TouchableOpacity>
-          </View>
-        ))
+            </View>
+          );
+        })
       )}
     </View>
   );
@@ -212,6 +232,9 @@ export default function DriverDashboardScreen({
   const [availabilityError, setAvailabilityError] = useState('');
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [claimError, setClaimError] = useState('');
+  const [handingOver, setHandingOver] = useState(false);
+  const [handoverBanner, setHandoverBanner] = useState('');
+  const [handoverError, setHandoverError] = useState('');
 
   const requestSeqRef = useRef(0);
   const lastFetchRef = useRef(0);
@@ -612,6 +635,74 @@ export default function DriverDashboardScreen({
             ) : null}
 
             <JobQueue title="My Pickup Queue" jobs={dashboard.pickups} onJob={onJob} />
+
+            {dashboard.pickups.length > 0 ? (() => {
+              const pickedUpCount =
+                dashboard.summary.pickedUpCount ??
+                dashboard.pickups.filter(j =>
+                  ['picked_up', 'in_transit_to_facility'].includes(j.orderStatus),
+                ).length;
+              const pendingPickupCount =
+                dashboard.summary.pendingPickupCount ??
+                dashboard.pickups.length - pickedUpCount;
+              const canBulkHandover =
+                dashboard.summary.readyForBulkHandover ??
+                (pendingPickupCount === 0 && pickedUpCount > 0);
+              return (
+                <View style={styles.bulkHandoverCard}>
+                  <Text style={styles.bulkHandoverTitle}>
+                    Pickup Run Progress: {pickedUpCount} / {dashboard.pickups.length} Collected
+                  </Text>
+                  <Text style={styles.meta}>
+                    {pendingPickupCount > 0
+                      ? `${pendingPickupCount} pickup stop(s) remaining before facility handover.`
+                      : 'All pickups collected! Drop off at the facility to complete this run.'}
+                  </Text>
+                  {handoverBanner ? (
+                    <Text style={styles.handoverSuccessText}>{handoverBanner}</Text>
+                  ) : null}
+                  {handoverError ? (
+                    <Text accessibilityRole="alert" style={styles.error}>{handoverError}</Text>
+                  ) : null}
+                  {canBulkHandover ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Complete Facility Handover (${pickedUpCount} Orders)`}
+                      disabled={handingOver}
+                      style={[styles.claimButton, handingOver && styles.claimButtonDisabled]}
+                      onPress={async () => {
+                        if (handingOver) return;
+                        setHandingOver(true);
+                        setHandoverError('');
+                        setHandoverBanner('');
+                        try {
+                          const res = await bulkFacilityHandover(accessToken);
+                          setHandoverBanner(
+                            `Handed over ${res.handedOverCount} order(s) to facility.`,
+                          );
+                          await load(true);
+                        } catch (cause) {
+                          setHandoverError(
+                            cause instanceof Error
+                              ? cause.message
+                              : 'Unable to complete facility handover.',
+                          );
+                        } finally {
+                          setHandingOver(false);
+                        }
+                      }}
+                    >
+                      <Text style={styles.claimButtonText}>
+                        {handingOver
+                          ? 'Completing Handover…'
+                          : `Complete Facility Handover (${pickedUpCount} ${pickedUpCount === 1 ? 'Order' : 'Orders'})`}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              );
+            })() : null}
+
             <JobQueue title="My Delivery Queue" jobs={dashboard.deliveries} onJob={onJob} />
           </>
         ) : !loading && !error ? (
@@ -988,5 +1079,51 @@ const styles = StyleSheet.create({
   logoutText: {
     color: '#8C2D26',
     fontWeight: '800',
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  stopBadge: {
+    backgroundColor: '#151515',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  stopBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  pincodeBadge: {
+    backgroundColor: '#EDEAE3',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  pincodeBadgeText: {
+    color: '#3D3A34',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  bulkHandoverCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E1DDD5',
+    padding: 16,
+    gap: 8,
+  },
+  bulkHandoverTitle: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: '#151515',
+  },
+  handoverSuccessText: {
+    color: '#1B5E20',
+    fontWeight: '700',
+    fontSize: 13,
   },
 });

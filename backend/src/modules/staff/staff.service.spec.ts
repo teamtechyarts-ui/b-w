@@ -6,7 +6,7 @@ function fixture(admin = true) {
   let roleLookups = 0;
   const from = jest.fn((table: string) => {
     const query: any = {};
-    for (const method of ['select', 'eq', 'insert', 'update', 'single', 'maybeSingle']) {
+    for (const method of ['select', 'eq', 'insert', 'upsert', 'update', 'delete', 'single', 'maybeSingle']) {
       query[method] = jest.fn((value?: unknown) => {
         calls.push({table, method, value});
         return query;
@@ -46,9 +46,14 @@ describe('Admin operational provisioning', () => {
       user_metadata: expect.objectContaining({bw_staff_provisioning: true}),
     }));
     expect(f.calls.filter(call => call.table === 'customers')).toHaveLength(0);
+    const profileUpserts = f.calls.filter(call => call.table === 'profiles' && call.method === 'upsert');
     const profileUpdates = f.calls.filter(call => call.table === 'profiles' && call.method === 'update');
-    expect(profileUpdates[0].value).toEqual(expect.objectContaining({is_active: false}));
-    expect(profileUpdates[1].value).toEqual({is_active: true});
+    expect(profileUpserts[0].value).toEqual(expect.objectContaining({id: 'new-profile-id', is_active: false}));
+    expect(profileUpdates[0].value).toEqual({is_active: true});
+    const profileUpsertIndex = f.calls.findIndex(call => call.table === 'profiles' && call.method === 'upsert');
+    const roleAssignIndex = f.calls.findIndex(call => call.table === 'profile_roles' && call.method === 'upsert');
+    expect(profileUpsertIndex).toBeGreaterThanOrEqual(0);
+    expect(roleAssignIndex).toBeGreaterThan(profileUpsertIndex);
     expect(f.calls.some(call => call.table === 'drivers' && call.method === 'insert')).toBe(true);
   });
 
@@ -120,7 +125,7 @@ describe('Admin operational provisioning', () => {
     let lastEq: any = null;
     f.from.mockImplementation((table: string) => {
       const query: any = {};
-      for (const method of ['select', 'eq', 'insert', 'update', 'single', 'maybeSingle']) {
+      for (const method of ['select', 'eq', 'insert', 'upsert', 'update', 'delete', 'single', 'maybeSingle']) {
         query[method] = jest.fn((field?: unknown, value?: unknown) => {
           if (method === 'eq') lastEq = value !== undefined ? value : field;
           f.calls.push({table, method, value: value !== undefined ? value : field});
@@ -174,5 +179,133 @@ describe('Admin operational provisioning', () => {
     await expect(f.service.list('driver-actor')).rejects.toBeInstanceOf(ForbiddenException);
     await expect(f.service.detail('driver-actor', 'other-id')).rejects.toBeInstanceOf(ForbiddenException);
     await expect(f.service.reassignFacility('driver-actor', 'other-id', 'facility-id')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('rolls back newly created Auth user when role assignment fails', async () => {
+    const deleteUser = jest.fn().mockResolvedValue({ data: null, error: null });
+    const from = jest.fn((table: string) => {
+      const query: any = {};
+      for (const method of ['select', 'eq', 'insert', 'update', 'delete', 'single', 'maybeSingle']) {
+        query[method] = jest.fn(() => query);
+      }
+      query.then = (resolve: any) => {
+        if (table === 'profile_roles' && query.insert.mock.calls.length > 0) {
+          return Promise.resolve({
+            data: null,
+            error: { code: '23503', message: 'violates foreign key constraint' },
+          }).then(resolve);
+        }
+        const data =
+          table === 'profile_roles'
+            ? [{ roles: { code: 'admin' } }]
+            : table === 'roles'
+              ? { id: 'role-driver' }
+              : { id: 'record-id', is_active: true };
+        return Promise.resolve({ data, error: null }).then(resolve);
+      };
+      return query;
+    });
+
+    const createUser = jest.fn().mockResolvedValue({ data: { user: { id: 'orphan-user-1' } }, error: null });
+    const service = new StaffService({
+      admin: { from, auth: { admin: { createUser, deleteUser } } },
+    } as any);
+
+    await expect(service.provision('admin-actor', driver)).rejects.toThrow(
+      'Staff role setup failed: violates foreign key constraint',
+    );
+    expect(deleteUser).toHaveBeenCalledWith('orphan-user-1');
+  });
+
+  it('recovers an existing inactive partial account instead of failing with duplicate phone', async () => {
+    const from = jest.fn((table: string) => {
+      const query: any = {};
+      for (const method of ['select', 'eq', 'insert', 'upsert', 'update', 'single', 'maybeSingle']) {
+        query[method] = jest.fn(() => query);
+      }
+      query.then = (resolve: any) => {
+        const data =
+          table === 'profile_roles'
+            ? [{ roles: { code: 'admin' } }]
+            : table === 'profiles'
+              ? { id: 'inactive-user-1', is_active: false }
+              : table === 'roles'
+                ? { id: 'role-driver' }
+                : { id: 'driver-1', is_active: true };
+        return Promise.resolve({ data, error: null }).then(resolve);
+      };
+      return query;
+    });
+
+    const createUser = jest.fn().mockResolvedValue({
+      data: { user: null },
+      error: { message: 'User already registered' },
+    });
+    const updateUserById = jest.fn().mockResolvedValue({
+      data: { user: { id: 'inactive-user-1' } },
+      error: null,
+    });
+
+    const service = new StaffService({
+      admin: { from, auth: { admin: { createUser, updateUserById } } },
+    } as any);
+
+    const result = await service.provision('admin-actor', driver);
+    expect(result.success).toBe(true);
+    expect(result.profileId).toBe('inactive-user-1');
+    expect(result.active).toBe(true);
+    expect(updateUserById).toHaveBeenCalledWith(
+      'inactive-user-1',
+      expect.objectContaining({ phone: driver.phone, password: driver.pin }),
+    );
+  });
+
+  it('recovers an orphaned auth.users entry that has no public.profiles row yet', async () => {
+    const upsertCalls: Array<{ table: string; value: any }> = [];
+    const from = jest.fn((table: string) => {
+      const query: any = {};
+      for (const method of ['select', 'eq', 'insert', 'update', 'single', 'maybeSingle']) {
+        query[method] = jest.fn(() => query);
+      }
+      query.upsert = jest.fn((value: any) => {
+        upsertCalls.push({ table, value });
+        return query;
+      });
+      query.then = (resolve: any) => {
+        const data =
+          table === 'profile_roles'
+            ? [{ roles: { code: 'admin' } }]
+            : table === 'profiles'
+              ? (upsertCalls.some(c => c.table === 'profiles') ? { id: 'orphan-auth-1' } : null)
+              : table === 'roles'
+                ? { id: 'role-driver' }
+                : { id: 'driver-1', is_active: true };
+        return Promise.resolve({ data, error: null }).then(resolve);
+      };
+      return query;
+    });
+
+    const createUser = jest.fn().mockResolvedValue({
+      data: { user: null },
+      error: { message: 'User already registered' },
+    });
+    const listUsers = jest.fn().mockResolvedValue({
+      data: { users: [{ id: 'orphan-auth-1', phone: driver.phone }] },
+      error: null,
+    });
+    const updateUserById = jest.fn().mockResolvedValue({
+      data: { user: { id: 'orphan-auth-1' } },
+      error: null,
+    });
+
+    const service = new StaffService({
+      admin: { from, auth: { admin: { createUser, listUsers, updateUserById } } },
+    } as any);
+
+    const result = await service.provision('admin-actor', driver);
+    expect(result.success).toBe(true);
+    expect(result.profileId).toBe('orphan-auth-1');
+    expect(listUsers).toHaveBeenCalled();
+    expect(upsertCalls.some(c => c.table === 'profiles' && c.value.id === 'orphan-auth-1')).toBe(true);
   });
 });

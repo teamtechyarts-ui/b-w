@@ -1,5 +1,6 @@
 import { Type } from "class-transformer";
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   Equals,
   IsArray,
@@ -34,6 +35,21 @@ export class CreateOrderItemDto {
   @IsOptional()
   @IsString()
   customerNotes?: string;
+}
+
+export class CreateOrderConditionPhotoDto {
+  @IsString()
+  @MaxLength(1024)
+  storagePath!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  caption?: string;
+
+  @IsOptional()
+  @IsUUID()
+  orderItemId?: string;
 }
 
 export class CreateOrderDto {
@@ -95,4 +111,16 @@ export class CreateOrderDto {
   @ValidateNested({ each: true })
   @Type(() => CreateOrderItemDto)
   items!: CreateOrderItemDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => CreateOrderConditionPhotoDto)
+  conditionPhotos?: CreateOrderConditionPhotoDto[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  contactPhone?: string;
 }

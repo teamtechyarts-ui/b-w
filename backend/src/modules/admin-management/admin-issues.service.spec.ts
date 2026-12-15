@@ -267,4 +267,268 @@ describe('9F Admin issues', () => {
       approved_by: 'admin-1',
     }));
   });
+
+  it('creates a direct refund request for a synthetic COD payment ID (tx-<orderId>) without uuid validation failure', async () => {
+    const {service, from} = fixture();
+    const orderId = '11111111-1111-4111-8111-111111111111';
+    const createdTxId = '22222222-2222-4222-8222-222222222222';
+    const txInsert = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        single: jest.fn().mockResolvedValue({
+          data: {id: createdTxId, order_id: orderId, payment_method: 'cod', status: 'completed', amount: 706.82},
+          error: null,
+        }),
+      }),
+    });
+    const refundInsert = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        single: jest.fn().mockResolvedValue({
+          data: {
+            id: 'rf-cod-1',
+            payment_transaction_id: createdTxId,
+            amount: 706.82,
+            status: 'pending_payout',
+            payout_method: 'upi',
+            payout_destination: {upiId: 'customer@upi'},
+          },
+          error: null,
+        }),
+      }),
+    });
+
+    from.mockImplementation((table: string) => {
+      if (table === 'payment_transactions') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              order: jest.fn().mockReturnValue({
+                limit: jest.fn().mockReturnValue({
+                  maybeSingle: jest.fn().mockResolvedValue({data: null, error: null}),
+                }),
+              }),
+            }),
+          }),
+          insert: txInsert,
+        };
+      }
+      if (table === 'orders') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              maybeSingle: jest.fn().mockResolvedValue({
+                data: {
+                  id: orderId,
+                  customer_id: 'cust-1',
+                  total_amount: 706.82,
+                  payment_method: 'cod',
+                  current_status: 'delivered',
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === 'refund_requests') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockResolvedValue({data: [], error: null}),
+          }),
+          insert: refundInsert,
+        };
+      }
+      return {
+        insert: jest.fn().mockResolvedValue({data: {}, error: null}),
+      };
+    });
+
+    const result = await service.requestRefund(
+      'admin-1',
+      orderId,
+      `tx-${orderId}`,
+      706.82,
+      'COD refund requested',
+      {payoutMethod: 'upi', payoutDestination: {upiId: 'customer@upi'}},
+    );
+    expect(txInsert).toHaveBeenCalledWith(expect.objectContaining({
+      order_id: orderId,
+      amount: 706.82,
+      payment_method: 'cod',
+      status: 'completed',
+    }));
+    expect(refundInsert).toHaveBeenCalledWith(expect.objectContaining({
+      payment_transaction_id: createdTxId,
+      amount: 706.82,
+      status: 'pending_payout',
+      payout_method: 'upi',
+      payout_destination: {upiId: 'customer@upi'},
+    }));
+    expect(result).toEqual(expect.objectContaining({id: 'rf-cod-1', status: 'pending_payout'}));
+  });
+
+  it('blocks monetary refund creation for uncollected COD orders', async () => {
+    const {service, from} = fixture();
+    const orderId = '11111111-1111-4111-8111-111111111111';
+
+    from.mockImplementation((table: string) => {
+      if (table === 'payment_transactions') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              order: jest.fn().mockReturnValue({
+                limit: jest.fn().mockReturnValue({
+                  maybeSingle: jest.fn().mockResolvedValue({data: null, error: null}),
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === 'orders') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              maybeSingle: jest.fn().mockResolvedValue({
+                data: {
+                  id: orderId,
+                  customer_id: 'cust-1',
+                  total_amount: 500,
+                  payment_method: 'cod',
+                  current_status: 'pending_pickup',
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return {insert: jest.fn()};
+    });
+
+    await expect(
+      service.requestRefund('admin-1', orderId, `tx-${orderId}`, 500, 'Attempt uncollected COD refund'),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('settles a pending_payout COD refund with UTR reference and marks it completed', async () => {
+    const {service, from} = fixture();
+    const orderId = '11111111-1111-4111-8111-111111111111';
+    const refundId = '33333333-3333-4333-8333-333333333333';
+    const updateEq = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        single: jest.fn().mockResolvedValue({
+          data: {
+            id: refundId,
+            status: 'completed',
+            utr_reference: '412345678901',
+          },
+          error: null,
+        }),
+      }),
+    });
+    const updateMock = jest.fn().mockReturnValue({eq: updateEq});
+
+    from.mockImplementation((table: string) => {
+      if (table === 'refund_requests') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              maybeSingle: jest.fn().mockResolvedValue({
+                data: {
+                  id: refundId,
+                  payment_order_id: null,
+                  payment_transaction_id: 'tx-real-1',
+                  amount: 706.82,
+                  status: 'pending_payout',
+                  payout_method: 'upi',
+                  payout_destination: {upiId: 'customer@upi'},
+                },
+                error: null,
+              }),
+            }),
+          }),
+          update: updateMock,
+        };
+      }
+      if (table === 'payment_transactions') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              maybeSingle: jest.fn().mockResolvedValue({
+                data: {id: 'tx-real-1', order_id: orderId},
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === 'orders') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              maybeSingle: jest.fn().mockResolvedValue({
+                data: {order_number: 'BW-COD-1', customers: {profile_id: 'prof-1'}},
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return {insert: jest.fn().mockResolvedValue({data: {}, error: null})};
+    });
+
+    await expect(
+      service.settleRefund('admin-1', orderId, refundId, '123', 'Short UTR'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const settled = await service.settleRefund('admin-1', orderId, refundId, '412345678901');
+    expect(updateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'completed',
+        utr_reference: '412345678901',
+        settled_by: 'admin-1',
+      }),
+    );
+    expect(settled).toEqual(expect.objectContaining({id: refundId, status: 'completed', utr_reference: '412345678901'}));
+  });
+
+  it('rejects COD refund requests that exceed refundable amount or use a mismatched synthetic ID', async () => {
+    const {service, from} = fixture();
+    const orderId = '11111111-1111-4111-8111-111111111111';
+
+    await expect(
+      service.requestRefund('admin-1', orderId, 'tx-00000000-0000-4000-8000-000000000000', 100, 'Wrong order'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    from.mockImplementation((table: string) => {
+      if (table === 'payment_transactions') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              order: jest.fn().mockReturnValue({
+                limit: jest.fn().mockReturnValue({
+                  maybeSingle: jest.fn().mockResolvedValue({
+                    data: {id: 'tx-real-1', order_id: orderId, payment_method: 'cod', status: 'completed', amount: 706.82},
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === 'refund_requests') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockResolvedValue({data: [{amount: 500, status: 'completed'}], error: null}),
+          }),
+        };
+      }
+      return {insert: jest.fn()};
+    });
+
+    await expect(
+      service.requestRefund('admin-1', orderId, `tx-${orderId}`, 300, 'Exceeds remaining refundable amount'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
 });

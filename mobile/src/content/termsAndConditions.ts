@@ -351,7 +351,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
 
       'Obvious missing-item discrepancies should be reported immediately where practical.',
 
-      'Bright & White service policy provides a 7-calendar-day reporting window from delivery for missing, damage and quality concerns.',
+      'Bright & White service policy provides a 24-hour reporting window from delivery for missing, damage and quality concerns.',
 
       'This service-policy window does not remove any statutory right that cannot lawfully be limited.',
     ],
@@ -364,7 +364,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
     bullets: [
       'Identify the affected order and item.',
 
-      'Submit the claim as soon as possible and under the service policy within 7 calendar days of delivery.',
+      'Submit the claim as soon as possible and under the service policy within 24 hours of delivery.',
 
       'Provide the claim type, description and photographs or videos where relevant.',
 

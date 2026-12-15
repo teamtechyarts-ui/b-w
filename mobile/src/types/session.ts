@@ -12,6 +12,7 @@ export type AuthSessionResponse = {
   refresh_token?: string;
   user?: {
     id?: string;
+    email?: string | null;
     phone?: string | null;
   };
   profile?: unknown;

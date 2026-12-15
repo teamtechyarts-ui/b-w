@@ -1,4 +1,5 @@
 import { apiRequest } from './api';
+import type { ConditionPhotoItem } from './conditionPhotosApi';
 
 export type DriverJob = {
   id: string;
@@ -12,6 +13,8 @@ export type DriverJob = {
   completedAt: string | null;
   pickupScheduledAt: string | null;
   pickupSlotLabel: string | null;
+  stopSequence?: number;
+  pincode?: string | null;
   address: {
     label: string | null;
     address_line1: string;
@@ -45,6 +48,7 @@ export type DriverJobDetail = DriverJob & {
   facilityCollectedAt?: string | null;
   driverArrivedAtFacility?: boolean;
   driverArrivedAtFacilityAt?: string | null;
+  conditionPhotos?: ConditionPhotoItem[];
 };
 
 export type DriverDashboard = {
@@ -54,6 +58,9 @@ export type DriverDashboard = {
     deliveries: number;
     availablePickups?: number;
     availableDeliveries?: number;
+    pickedUpCount?: number;
+    pendingPickupCount?: number;
+    readyForBulkHandover?: boolean;
     pending: number;
     inProgress: number;
     completed: number;
@@ -75,6 +82,20 @@ export type DriverOrderLookup = {
 
 export function getDriverDashboard(accessToken: string) {
   return apiRequest<DriverDashboard>('/drivers/me/dashboard', { accessToken });
+}
+
+export function bulkFacilityHandover(accessToken: string) {
+  return apiRequest<{
+    success: boolean;
+    handedOverCount: number;
+    orderIds: string[];
+    orderNumbers: string[];
+    status: string;
+  }>('/drivers/me/facility-dropoff', {
+    accessToken,
+    method: 'POST',
+    body: {},
+  });
 }
 
 export function claimDriverJob(
@@ -218,6 +239,7 @@ export function verifyDriverPickupOtp(
   accessToken: string,
   orderId: string,
   otp: string,
+  photoPaths?: string[],
 ) {
   const code = otp.trim();
   if (!/^\d{6}$/.test(code))
@@ -227,7 +249,11 @@ export function verifyDriverPickupOtp(
     {
       accessToken,
       method: 'POST',
-      body: { otpType: 'pickup', otp: code },
+      body: {
+        otpType: 'pickup',
+        otp: code,
+        ...(photoPaths && photoPaths.length > 0 ? { photoPaths } : {}),
+      },
     },
   );
 }

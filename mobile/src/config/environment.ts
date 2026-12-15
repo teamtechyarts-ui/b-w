@@ -58,6 +58,7 @@ export const GOOGLE_ANDROID_CLIENT_ID =
 
 export const GOOGLE_WEB_CLIENT_ID =
   Config.BW_GOOGLE_WEB_CLIENT_ID?.trim() ||
+  Config.EXPO_PUBLIC_BW_GOOGLE_WEB_CLIENT_ID?.trim() ||
   Config.VITE_BW_GOOGLE_WEB_CLIENT_ID?.trim() ||
   '';
 

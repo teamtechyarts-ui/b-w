@@ -46,7 +46,10 @@ export type CameraOptions = OptionsCommon & {
   cameraType?: 'back' | 'front';
 };
 
-function selectFileWeb(isCamera: boolean): Promise<ImagePickerResponse> {
+function selectFileWeb(
+  isCamera: boolean,
+  selectionLimit = 1,
+): Promise<ImagePickerResponse> {
   return new Promise(resolve => {
     if (typeof document === 'undefined') {
       resolve({didCancel: true});
@@ -56,6 +59,9 @@ function selectFileWeb(isCamera: boolean): Promise<ImagePickerResponse> {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/jpeg,image/png,image/webp,image/*';
+    if (!isCamera && (selectionLimit === 0 || selectionLimit > 1)) {
+      input.multiple = true;
+    }
     if (isCamera) {
       input.setAttribute('capture', 'environment');
     }
@@ -77,24 +83,21 @@ function selectFileWeb(isCamera: boolean): Promise<ImagePickerResponse> {
       if (resolved) return;
       resolved = true;
       cleanup();
-      const file: File | undefined = event.target?.files?.[0];
-      if (!file) {
+      const files: File[] = Array.from(event.target?.files || []);
+      if (files.length === 0) {
         resolve({didCancel: true});
         return;
       }
 
-      const url = URL.createObjectURL(file);
       resolve({
-        assets: [
-          {
-            uri: url,
-            fileName: file.name,
-            fileSize: file.size,
-            type: file.type || 'image/jpeg',
-            width: 1280,
-            height: 960,
-          },
-        ],
+        assets: files.map(file => ({
+          uri: URL.createObjectURL(file),
+          fileName: file.name,
+          fileSize: file.size,
+          type: file.type || 'image/jpeg',
+          width: 1280,
+          height: 960,
+        })),
       });
     };
 
@@ -339,9 +342,9 @@ export async function launchCamera(_options: CameraOptions): Promise<ImagePicker
 }
 
 export async function launchImageLibrary(
-  _options: ImageLibraryOptions,
+  options: ImageLibraryOptions,
 ): Promise<ImagePickerResponse> {
-  return selectFileWeb(false);
+  return selectFileWeb(false, options?.selectionLimit ?? 1);
 }
 
 export default {

@@ -168,11 +168,12 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            manifestPlaceholders = [GOOGLE_MAPS_ANDROID_API_KEY: googleMapsAndroidApiKey, usesCleartextTraffic: "true"]
         }
         release {
             if (releaseSigningReady) signingConfig signingConfigs.release
             if (releaseChannel == "uat") applicationIdSuffix ".uat"
-            manifestPlaceholders = [GOOGLE_MAPS_ANDROID_API_KEY: releaseMapsKey ?: ""]
+            manifestPlaceholders = [GOOGLE_MAPS_ANDROID_API_KEY: releaseMapsKey ?: "", usesCleartextTraffic: "false"]
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }

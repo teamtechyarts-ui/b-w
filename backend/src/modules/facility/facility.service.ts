@@ -917,6 +917,30 @@ export class FacilityService {
     );
   }
 
+  private async ensureCompletedReceiptForVerification(
+    orderId: string,
+    facilityId: string,
+    performedBy: string,
+  ) {
+    const opsTbl: any = this.db().from("facility_order_operations");
+    if (!opsTbl || typeof opsTbl.insert !== "function") {
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    await opsTbl
+      .insert({
+        order_id: orderId,
+        facility_id: facilityId,
+        current_status: "received",
+        operation_type: "facility_workflow",
+        performed_by: performedBy,
+        received_at: nowIso,
+        started_at: nowIso,
+        completed_at: nowIso,
+      })
+      .then(() => {}, () => {});
+  }
+
   async verifyOrder(
     profileId: string,
     orderId: string,
@@ -938,7 +962,11 @@ export class FacilityService {
       );
     }
 
-    const operation = await this.operationForOrder(orderId);
+    let operation = await this.operationForOrder(orderId);
+    if (!operation && order.facility_id) {
+      await this.ensureCompletedReceiptForVerification(orderId, order.facility_id, profileId);
+      operation = await this.operationForOrder(orderId);
+    }
 
     if (!operation) {
       throw new ConflictException("Facility operation has not been created");
@@ -1037,6 +1065,10 @@ export class FacilityService {
       throw new ConflictException(
         `Verification is not allowed while order is ${order.current_status}`,
       );
+    }
+    const existingOp = await this.operationForOrder(orderId);
+    if (!existingOp && order.facility_id) {
+      await this.ensureCompletedReceiptForVerification(orderId, order.facility_id, profileId);
     }
     let data = null;
     const { data: intakeRes, error: intakeErr } = await this.db().rpc(

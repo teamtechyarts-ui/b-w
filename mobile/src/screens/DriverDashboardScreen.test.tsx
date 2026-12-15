@@ -1,13 +1,14 @@
 import React from 'react';
 import {fireEvent, render, waitFor} from '@testing-library/react-native';
 import DriverDashboardScreen from './DriverDashboardScreen';
-import {claimDriverJob, getDriverDashboard, lookupDriverOrder} from '../services/driverAssignmentsApi';
+import {bulkFacilityHandover, claimDriverJob, getDriverDashboard, lookupDriverOrder} from '../services/driverAssignmentsApi';
 import {getDriverProfile, setDriverAvailability} from '../services/driverProfileApi';
 
 jest.mock('../services/driverAssignmentsApi', () => ({
   getDriverDashboard: jest.fn(),
   lookupDriverOrder: jest.fn(),
   claimDriverJob: jest.fn(),
+  bulkFacilityHandover: jest.fn(),
   formatDriverAddress: jest.fn(() => '1 Test Road'),
 }));
 
@@ -32,6 +33,7 @@ const lookup = lookupDriverOrder as jest.Mock;
 const claimJobMock = claimDriverJob as jest.Mock;
 const loadProfile = getDriverProfile as jest.Mock;
 const updateAvailability = setDriverAvailability as jest.Mock;
+const bulkHandoverMock = bulkFacilityHandover as jest.Mock;
 
 const sampleProfile = {
   id: 'driver-id-1',
@@ -347,5 +349,79 @@ describe('DriverDashboardScreen - Availability & Dispatch', () => {
 
     await waitFor(() => expect(view.getByText('Network unavailable')).toBeTruthy());
     expect(view.getByText('Retry assignments')).toBeTruthy();
+  });
+
+  test('11. displays 5-stop multi-pincode pickup run and triggers bulk facility handover when all collected', async () => {
+    const pincodes = ['500081', '500032', '500001', '500068', '500018'];
+    loadDashboard.mockResolvedValueOnce({
+      date: '2026-12-15',
+      summary: {
+        pickups: 5,
+        deliveries: 0,
+        pickedUpCount: 5,
+        pendingPickupCount: 0,
+        readyForBulkHandover: true,
+        pending: 0,
+        inProgress: 5,
+        completed: 0,
+      },
+      availablePickups: [],
+      availableDeliveries: [],
+      pickups: pincodes.map((pin, idx) => ({
+        id: `asg-${idx + 1}`,
+        orderId: `ord-${idx + 1}`,
+        orderNumber: `BW-RUN-${idx + 1}`,
+        type: 'pickup',
+        assignmentStatus: 'arrived',
+        orderStatus: 'picked_up',
+        assignedAt: '2026-12-15T09:00:00.000Z',
+        acceptedAt: '2026-12-15T09:05:00.000Z',
+        completedAt: null,
+        pickupScheduledAt: '2026-12-15T10:00:00.000Z',
+        pickupSlotLabel: 'Morning',
+        stopSequence: idx + 1,
+        pincode: pin,
+        address: {
+          label: `Stop ${idx + 1}`,
+          address_line1: `${idx + 1} Main St`,
+          address_line2: null,
+          city: 'Hyderabad',
+          state: 'Telangana',
+          postal_code: pin,
+        },
+        facility: { name: 'Central Hub', address: 'Hub Rd', latitude: null, longitude: null },
+      })),
+      deliveries: [],
+    });
+    bulkHandoverMock.mockResolvedValueOnce({
+      success: true,
+      handedOverCount: 5,
+      orderIds: ['ord-1', 'ord-2', 'ord-3', 'ord-4', 'ord-5'],
+      orderNumbers: ['BW-RUN-1', 'BW-RUN-2', 'BW-RUN-3', 'BW-RUN-4', 'BW-RUN-5'],
+      status: 'received_at_facility',
+    });
+
+    const view = await render(
+      <DriverDashboardScreen
+        accessToken="token-123"
+        onJob={jest.fn()}
+        onNotifications={jest.fn()}
+        onProfile={jest.fn()}
+        onLogout={jest.fn()}
+      />,
+    );
+
+    await waitFor(() => expect(view.getByText('Stop 5')).toBeTruthy());
+    expect(view.getByText('500081')).toBeTruthy();
+    expect(view.getByText('500018')).toBeTruthy();
+    expect(view.getByText('Pickup Run Progress: 5 / 5 Collected')).toBeTruthy();
+
+    const handoverBtn = view.getByLabelText('Complete Facility Handover (5 Orders)');
+    await fireEvent.press(handoverBtn);
+
+    await waitFor(() => {
+      expect(bulkHandoverMock).toHaveBeenCalledWith('token-123');
+      expect(view.getByText('Handed over 5 order(s) to facility.')).toBeTruthy();
+    });
   });
 });

@@ -43,7 +43,7 @@ export async function saveSecureSession(
         service: SESSION_SERVICE,
         accessible:
           Keychain.ACCESSIBLE
-            .WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+            .AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
       },
     );
   } catch (error) {

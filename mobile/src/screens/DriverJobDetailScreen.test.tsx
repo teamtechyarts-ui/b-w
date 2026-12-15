@@ -33,6 +33,11 @@ import {
   completeDriverDelivery,
   uploadDeliveryPhoto,
 } from '../services/driverDeliveryApi';
+import {
+  chooseConditionPhotos,
+  uploadConditionPhotosBatch,
+  uploadDriverPickupConditionPhoto,
+} from '../services/conditionPhotosApi';
 
 jest.mock('../services/driverAssignmentsApi', () => ({
   getDriverJob: jest.fn(),
@@ -67,6 +72,13 @@ jest.mock('../services/driverDeliveryApi', () => ({
   uploadDeliveryPhoto: jest.fn(),
   completeDriverDelivery: jest.fn(),
 }));
+jest.mock('../services/conditionPhotosApi', () => ({
+  MAX_CONDITION_PHOTOS: 5,
+  EXPIRED_PHOTO_NOTICE: 'Photo expired after 7-day retention window',
+  chooseConditionPhotos: jest.fn(),
+  uploadConditionPhotosBatch: jest.fn(),
+  uploadDriverPickupConditionPhoto: jest.fn(),
+}));
 const load = getDriverJob as jest.Mock;
 beforeEach(() => {
   jest.clearAllMocks();
@@ -79,6 +91,35 @@ beforeEach(() => {
   (chooseDeliveryPhoto as jest.Mock).mockReset();
   (uploadDeliveryPhoto as jest.Mock).mockReset();
   (completeDriverDelivery as jest.Mock).mockReset();
+  (chooseConditionPhotos as jest.Mock).mockReset().mockResolvedValue({
+    photos: [
+      {
+        id: 'pickup-photo-1',
+        uri: 'file://pickup-1.webp',
+        name: 'pickup-1.webp',
+        type: 'image/webp',
+        size: 40000,
+        uploadStatus: 'pending',
+      },
+    ],
+    notice: null,
+    errors: [],
+  });
+  (uploadConditionPhotosBatch as jest.Mock)
+    .mockReset()
+    .mockImplementation(async (photos, uploadFn, opts) => {
+      for (const p of photos) {
+        const storagePath = await uploadFn(p);
+        opts?.onPhotoUpdate?.(p.id, {
+          uploadStatus: 'uploaded',
+          storagePath,
+        });
+      }
+      return { uploaded: photos, failed: [] };
+    });
+  (uploadDriverPickupConditionPhoto as jest.Mock)
+    .mockReset()
+    .mockResolvedValue('order-123456/driver/photo-1.webp');
   (publishDriverTripLocation as jest.Mock).mockReset();
   (requestAndroidLocationPermission as jest.Mock).mockResolvedValue(true);
   (getCurrentDeviceLocation as jest.Mock).mockResolvedValue({
@@ -374,12 +415,12 @@ test('arrival reveals the existing pickup OTP handover flow', async () => {
     expect(markDriverArrived).toHaveBeenCalledWith('token', 'job-1'),
   );
   await waitFor(() =>
-    expect(view.getByText('Verify OTP and complete pickup')).toBeTruthy(),
+    expect(view.getByText('Verify Pickup & Collect')).toBeTruthy(),
   );
   expect(view.getByText('Shirts · 2 items · 1.5 kg · Blue bag')).toBeTruthy();
 });
 
-test('requires garment review and six-digit OTP, and displays backend rejection', async () => {
+test('requires garment review, pickup photo, and six-digit OTP, and displays backend rejection', async () => {
   load.mockResolvedValue(arrivedPickup);
   (verifyDriverPickupOtp as jest.Mock).mockRejectedValue(
     new Error('Invalid OTP'),
@@ -392,9 +433,9 @@ test('requires garment review and six-digit OTP, and displays backend rejection'
     />,
   );
   await waitFor(() =>
-    expect(view.getByText('Verify OTP and complete pickup')).toBeTruthy(),
+    expect(view.getByText('Verify Pickup & Collect')).toBeTruthy(),
   );
-  await fireEvent.press(view.getByText('Verify OTP and complete pickup'));
+  await fireEvent.press(view.getByText('Verify Pickup & Collect'));
   await waitFor(() =>
     expect(
       view.getByText('Review and confirm the garments handed over.'),
@@ -404,7 +445,18 @@ test('requires garment review and six-digit OTP, and displays backend rejection'
   await waitFor(() =>
     expect(view.getByText('I checked the garments handed over')).toBeTruthy(),
   );
-  await fireEvent.press(view.getByText('Verify OTP and complete pickup'));
+  await fireEvent.press(view.getByText('Verify Pickup & Collect'));
+  await waitFor(() =>
+    expect(
+      view.getByText(
+        'Capture at least 1 photo of the collected garments before verifying pickup.',
+      ),
+    ).toBeTruthy(),
+  );
+  await fireEvent.press(view.getByLabelText('Take pickup condition photo'));
+  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', 5, expect.any(Set)));
+
+  await fireEvent.press(view.getByText('Verify Pickup & Collect'));
   await waitFor(() =>
     expect(view.getByText('Enter the six-digit pickup OTP.')).toBeTruthy(),
   );
@@ -412,12 +464,13 @@ test('requires garment review and six-digit OTP, and displays backend rejection'
     view.getByPlaceholderText('Six-digit pickup OTP'),
     '000000',
   );
-  await fireEvent.press(view.getByText('Verify OTP and complete pickup'));
+  await fireEvent.press(view.getByText('Verify Pickup & Collect'));
   await waitFor(() => expect(view.getByText('Invalid OTP')).toBeTruthy());
   expect(verifyDriverPickupOtp).toHaveBeenCalledWith(
     'token',
     'order-123456',
     '000000',
+    ['order-123456/driver/photo-1.webp'],
   );
 });
 
@@ -437,22 +490,22 @@ test('successful pickup OTP refreshes the job and shows the next valid state', a
     />,
   );
   await waitFor(() =>
-    expect(view.getByText('Verify OTP and complete pickup')).toBeTruthy(),
+    expect(view.getByText('Verify Pickup & Collect')).toBeTruthy(),
   );
   await fireEvent.press(view.getByLabelText('I checked the garments handed over'));
-  await waitFor(() =>
-    expect(view.getByText('I checked the garments handed over')).toBeTruthy(),
-  );
+  await fireEvent.press(view.getByLabelText('Take pickup condition photo'));
+  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', 5, expect.any(Set)));
   await fireEvent.changeText(
     view.getByPlaceholderText('Six-digit pickup OTP'),
     '123456',
   );
-  await fireEvent.press(view.getByText('Verify OTP and complete pickup'));
+  await fireEvent.press(view.getByText('Verify Pickup & Collect'));
   await waitFor(() =>
     expect(verifyDriverPickupOtp).toHaveBeenCalledWith(
       'token',
       'order-123456',
       '123456',
+      ['order-123456/driver/photo-1.webp'],
     ),
   );
   await waitFor(() =>
@@ -462,7 +515,7 @@ test('successful pickup OTP refreshes the job and shows the next valid state', a
       ),
     ).toBeTruthy(),
   );
-  expect(view.queryByText('Verify OTP and complete pickup')).toBeNull();
+  expect(view.queryByText('Verify Pickup & Collect')).toBeNull();
   expect(verifyDriverPickupOtp).toHaveBeenCalled();
 });
 
@@ -998,6 +1051,113 @@ test('supplies fresh device GPS coordinates as origin to external navigation', a
   });
 });
 
+test('resets Starting Transit button back to Start facility transit when beginFacilityTransit fails', async () => {
+  (getDriverJob as jest.Mock).mockResolvedValue({
+    ...arrivedPickup,
+    assignmentStatus: 'arrived',
+    orderStatus: 'picked_up',
+    facility: {
+      name: 'Central Facility',
+      address: 'Hayathnagar',
+      latitude: 17.3328127,
+      longitude: 78.5795357,
+    },
+  });
+  (requestAndroidLocationPermission as jest.Mock).mockResolvedValue(true);
+  (getCurrentDeviceLocation as jest.Mock).mockResolvedValue({
+    latitude: 17.375,
+    longitude: 78.555,
+    accuracy: 15,
+  });
+  (publishDriverTripLocation as jest.Mock).mockResolvedValue({
+    published: true,
+    recordedAt: '2026-10-02T12:00:00Z',
+  });
+  (beginFacilityTransit as jest.Mock).mockRejectedValue(
+    new Error('Assigned facility has no active route destination'),
+  );
+
+  const view = await render(
+    <DriverJobDetailScreen
+      accessToken="token"
+      assignmentId="job-1"
+      onBack={jest.fn()}
+    />,
+  );
+
+  await waitFor(() =>
+    expect(view.getByText('Start facility transit')).toBeTruthy(),
+  );
+  fireEvent.press(view.getByText('Start facility transit'));
+
+  await waitFor(() => {
+    expect(
+      view.getByText('Assigned facility has no active route destination'),
+    ).toBeTruthy();
+  });
+  expect(view.queryByText('Starting Transit...')).toBeNull();
+  expect(view.getByText('Start facility transit')).toBeTruthy();
+});
+
+test('starts facility transit from a different driver pincode (500068) to hythnagar (501505) even without facility coordinates', async () => {
+  const hythnagarJob = {
+    ...arrivedPickup,
+    assignmentStatus: 'arrived',
+    orderStatus: 'picked_up',
+    facility: {
+      id: 'e439908d-07ef-4ba2-b208-3b8d8423ce56',
+      name: 'hythnagar',
+      address: 'haythnagar',
+      postalCode: '501505',
+      latitude: null,
+      longitude: null,
+    },
+  };
+  (getDriverJob as jest.Mock)
+    .mockResolvedValueOnce(hythnagarJob)
+    .mockResolvedValueOnce({
+      ...hythnagarJob,
+      orderStatus: 'in_transit_to_facility',
+    });
+  (requestAndroidLocationPermission as jest.Mock).mockResolvedValue(true);
+  // Live driver GPS in pincode 500068
+  (getCurrentDeviceLocation as jest.Mock).mockResolvedValue({
+    latitude: 17.375,
+    longitude: 78.555,
+    accuracy: 15,
+  });
+  (publishDriverTripLocation as jest.Mock).mockResolvedValue({
+    published: true,
+    recordedAt: '2026-10-02T12:00:00Z',
+  });
+  (beginFacilityTransit as jest.Mock).mockResolvedValue({
+    assignmentId: 'job-1',
+    orderId: 'order-1',
+    assignmentStatus: 'arrived',
+    orderStatus: 'in_transit_to_facility',
+  });
+
+  const view = await render(
+    <DriverJobDetailScreen
+      accessToken="token"
+      assignmentId="job-1"
+      onBack={jest.fn()}
+    />,
+  );
+
+  await waitFor(() =>
+    expect(view.getByText('Start facility transit')).toBeTruthy(),
+  );
+  fireEvent.press(view.getByText('Start facility transit'));
+
+  await waitFor(() => {
+    expect(beginFacilityTransit).toHaveBeenCalledWith('token', 'job-1');
+  });
+  expect(
+    view.queryByText('Assigned facility has no active route destination'),
+  ).toBeNull();
+});
+
 test('Navigate to facility button fetches fresh GPS if not cached and opens external directions with mandatory origin', async () => {
   const inTransitJob = {
     ...arrivedPickup,
@@ -1092,14 +1252,16 @@ test('empty pickup OTP blocks network request and shows inline field error direc
   );
 
   await waitFor(() =>
-    expect(view.getByText('Verify OTP and complete pickup')).toBeTruthy(),
+    expect(view.getByText('Verify Pickup & Collect')).toBeTruthy(),
   );
 
-  // Check garment handover box first
+  // Check garment handover box and attach pickup photo first
   await fireEvent.press(view.getByLabelText('I checked the garments handed over'));
+  await fireEvent.press(view.getByLabelText('Take pickup condition photo'));
+  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', 5, expect.any(Set)));
 
   // Leave OTP input empty and click submit
-  await fireEvent.press(view.getByText('Verify OTP and complete pickup'));
+  await fireEvent.press(view.getByText('Verify Pickup & Collect'));
 
   // Assert inline error is displayed
   await waitFor(() =>
@@ -1291,21 +1453,24 @@ test('pickup OTP verification displays success modal and automatically triggers 
   );
 
   await waitFor(() =>
-    expect(view.getByText('Verify OTP and complete pickup')).toBeTruthy(),
+    expect(view.getByText('Verify Pickup & Collect')).toBeTruthy(),
   );
 
   await fireEvent.press(view.getByRole('checkbox'));
+  await fireEvent.press(view.getByLabelText('Take pickup condition photo'));
+  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', 5, expect.any(Set)));
   await fireEvent.changeText(
     view.getByPlaceholderText('Six-digit pickup OTP'),
     '654321',
   );
-  await fireEvent.press(view.getByText('Verify OTP and complete pickup'));
+  await fireEvent.press(view.getByText('Verify Pickup & Collect'));
 
   await waitFor(() =>
     expect(verifyDriverPickupOtp).toHaveBeenCalledWith(
       'token',
       'order-123456',
       '654321',
+      ['order-123456/driver/photo-1.webp'],
     ),
   );
 
@@ -1727,13 +1892,13 @@ test('pickup OTP input triggers scrollToEnd and expands scroll padding on keyboa
 
   const otpInput = view.getByLabelText('Customer pickup OTP');
   expect(otpInput).toBeTruthy();
-  expect(view.getByText('Verify OTP and complete pickup')).toBeTruthy();
+  expect(view.getByText('Verify Pickup & Collect')).toBeTruthy();
 
   // Focus the pickup OTP input
   fireEvent(otpInput, 'focus');
 
   // Verify the submit button and input are accessible
-  expect(view.getByText('Verify OTP and complete pickup')).toBeTruthy();
+  expect(view.getByText('Verify Pickup & Collect')).toBeTruthy();
 });
 
 describe('Delivery arrival action flow', () => {

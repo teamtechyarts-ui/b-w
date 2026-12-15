@@ -1,5 +1,7 @@
 import type {PaymentMethod} from './payment';
 
+import type {ConditionPhotoItem} from '../services/conditionPhotosApi';
+
 export type OrderStatus =
   | 'draft'
   | 'pending_payment'
@@ -93,6 +95,7 @@ export type CustomerOrder = {
   order_items?: OrderItem[];
   order_qr_codes?: unknown[];
   order_status_history?: OrderStatusHistoryItem[];
+  condition_photos?: ConditionPhotoItem[];
 };
 
 export type CreateOrderItemInput = {
@@ -116,6 +119,12 @@ export type CreateOrderInput = {
   paymentMethod: PaymentMethod;
   items: CreateOrderItemInput[];
   termsAccepted: true;
+  conditionPhotos?: Array<{
+    storagePath: string;
+    caption?: string;
+    orderItemId?: string;
+  }>;
+  contactPhone?: string;
 };
 
 export type SuccessfulOrder = {

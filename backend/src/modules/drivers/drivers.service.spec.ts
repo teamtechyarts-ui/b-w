@@ -13,7 +13,7 @@ function fixture(data: Record<string, unknown[]>, rpcHandler?: (name: string, ar
     counters[table] = index + 1;
     const value = data[table]?.[index] ?? null;
     const query: any = {};
-    for (const method of ['select', 'eq', 'in', 'gte', 'lt', 'order', 'limit']) {
+    for (const method of ['select', 'eq', 'in', 'gte', 'lt', 'order', 'limit', 'insert', 'update']) {
       query[method] = (...args: unknown[]) => {
         filters.push({table, method, args});
         return query;
@@ -330,6 +330,225 @@ describe('Driver dashboard assignment isolation', () => {
       await expect(f.service.claimJob('profile-own', 'order-missing', 'pickup')).rejects.toBeInstanceOf(
         NotFoundException,
       );
+    });
+  });
+
+  describe('multi-pincode pickup run and bulk facility handover', () => {
+    it('orders 5 multi-pincode pickups with stopSequence and tracks collected vs pending counts', async () => {
+      const pincodes = ['500081', '500032', '500001', '500068', '500018'];
+      const assignments = pincodes.map((_, idx) => ({
+        id: `asg-${idx + 1}`,
+        order_id: `ord-${idx + 1}`,
+        driver_id: 'driver-own',
+        assignment_type: 'pickup',
+        status: idx < 2 ? 'arrived' : 'accepted',
+        assigned_at: `2026-12-15T0${idx + 1}:00:00Z`,
+        accepted_at: `2026-12-15T0${idx + 1}:05:00Z`,
+        completed_at: null,
+      }));
+      const orders = pincodes.map((pin, idx) => ({
+        id: `ord-${idx + 1}`,
+        order_number: `BW-${idx + 1}`,
+        current_status: idx < 2 ? 'picked_up' : 'pickup_accepted',
+        pickup_scheduled_at: `2026-12-15T1${idx}:00:00Z`,
+        pickup_slot_label: 'Morning',
+        pickup_address_id: `addr-${idx + 1}`,
+        delivery_address_id: `addr-${idx + 1}`,
+        facility_id: 'fac-1',
+      }));
+      const addresses = pincodes.map((pin, idx) => ({
+        id: `addr-${idx + 1}`,
+        label: `Stop ${idx + 1}`,
+        address_line1: `${idx + 1} Main Rd`,
+        address_line2: null,
+        city: 'Hyderabad',
+        state: 'Telangana',
+        postal_code: pin,
+      }));
+
+      const f = fixture({
+        drivers: [{ id: 'driver-own', is_active: true, is_available: false, max_concurrent_jobs: 10 }],
+        driver_assignments: [assignments, [], []],
+        orders: [orders],
+        customer_addresses: [addresses],
+        facilities: [[{ id: 'fac-1', name: 'Central Hub', address: 'Hub Rd', latitude: null, longitude: null }]],
+      });
+
+      const result = await f.service.dashboard('profile-own');
+      expect(result.summary.pickups).toBe(5);
+      expect(result.summary.pickedUpCount).toBe(2);
+      expect(result.summary.pendingPickupCount).toBe(3);
+      expect(result.summary.readyForBulkHandover).toBe(false);
+      expect(result.pickups.map((p: any) => p.stopSequence)).toEqual([1, 2, 3, 4, 5]);
+      expect(result.pickups.map((p: any) => p.pincode)).toEqual(pincodes);
+    });
+
+    it('blocks bulkFacilityDropoff while any pickup stop is still pending', async () => {
+      const f = fixture({
+        drivers: [{ id: 'driver-own', is_active: true }],
+        driver_assignments: [[
+          { id: 'asg-1', order_id: 'ord-1', driver_id: 'driver-own', assignment_type: 'pickup', status: 'arrived' },
+          { id: 'asg-2', order_id: 'ord-2', driver_id: 'driver-own', assignment_type: 'pickup', status: 'accepted' },
+        ]],
+        orders: [[
+          { id: 'ord-1', order_number: 'BW-1', current_status: 'picked_up', facility_id: 'fac-1' },
+          { id: 'ord-2', order_number: 'BW-2', current_status: 'pickup_accepted', facility_id: 'fac-1' },
+        ]],
+      });
+
+      await expect(f.service.bulkFacilityDropoff('profile-own')).rejects.toThrow(
+        'Complete or mark all 1 pending pickup(s) before facility handover.',
+      );
+    });
+
+    it('transitions all 5 collected orders to received_at_facility atomically on bulkFacilityDropoff', async () => {
+      const assignments = Array.from({ length: 5 }, (_, idx) => ({
+        id: `asg-${idx + 1}`,
+        order_id: `ord-${idx + 1}`,
+        driver_id: 'driver-own',
+        assignment_type: 'pickup',
+        status: 'arrived',
+      }));
+      const orders = Array.from({ length: 5 }, (_, idx) => ({
+        id: `ord-${idx + 1}`,
+        order_number: `BW-MULTI-${idx + 1}`,
+        current_status: 'picked_up',
+        facility_id: 'fac-1',
+      }));
+      const rpc = jest.fn().mockResolvedValue({ data: null, error: null });
+      const f = fixture(
+        {
+          drivers: [{ id: 'driver-own', is_active: true }],
+          driver_assignments: [assignments],
+          orders: [orders],
+        },
+        rpc,
+      );
+
+      const res = await f.service.bulkFacilityDropoff('profile-own');
+      expect(res.success).toBe(true);
+      expect(res.handedOverCount).toBe(5);
+      expect(res.status).toBe('received_at_facility');
+      expect(res.orderNumbers).toEqual([
+        'BW-MULTI-1',
+        'BW-MULTI-2',
+        'BW-MULTI-3',
+        'BW-MULTI-4',
+        'BW-MULTI-5',
+      ]);
+      // 5 orders * 2 transitions (picked_up -> in_transit_to_facility -> received_at_facility)
+      expect(rpc).toHaveBeenCalledTimes(10);
+      expect(rpc).toHaveBeenCalledWith('change_order_status', {
+        p_order_id: 'ord-1',
+        p_new_status: 'received_at_facility',
+        p_reason: 'Bulk facility handover completed by pickup driver',
+      });
+      expect(f.from).toHaveBeenCalledWith('facility_order_operations');
+    });
+
+    it('includes newly confirmed COD orders in availablePickups immediately', async () => {
+      const f = fixture({
+        drivers: [{ id: 'driver-own', is_active: true, is_available: true, max_concurrent_jobs: 10 }],
+        driver_assignments: [[], [], [], []],
+        orders: [
+          [
+            {
+              id: 'ord-cod-1',
+              order_number: 'BW-COD-1',
+              current_status: 'confirmed',
+              pickup_scheduled_at: '2026-12-15T10:00:00Z',
+              pickup_slot_label: 'Morning',
+              pickup_address_id: 'addr-1',
+              delivery_address_id: 'addr-1',
+              facility_id: 'fac-1',
+            },
+          ],
+          [],
+        ],
+        customer_addresses: [[{ id: 'addr-1', label: 'Home', address_line1: '1 Rd', address_line2: null, city: 'Hyd', state: 'TS', postal_code: '500068' }]],
+        facilities: [[{ id: 'fac-1', name: 'hythnagar', address: 'Hub', latitude: null, longitude: null }]],
+      });
+
+      const result = await f.service.dashboard('profile-own');
+      expect(result.availablePickups).toHaveLength(1);
+      expect(result.availablePickups[0]).toMatchObject({
+        orderId: 'ord-cod-1',
+        orderNumber: 'BW-COD-1',
+        orderStatus: 'confirmed',
+        assignmentStatus: 'available',
+      });
+    });
+
+    it('resolves job details by assignmentId or orderId without non-existent facility columns', async () => {
+      const orderId = 'ad91560d-e93a-4f6a-936f-d4696a5ff1a4';
+      const f = fixture({
+        drivers: [{ id: 'driver-own', is_active: true }],
+        driver_assignments: [
+          null, // first lookup by id returns null
+          {
+            id: 'assign-1',
+            order_id: orderId,
+            driver_id: 'driver-own',
+            assignment_type: 'pickup',
+            status: 'arrived',
+            assigned_at: '2026-12-15T10:00:00Z',
+            accepted_at: '2026-12-15T10:05:00Z',
+            completed_at: null,
+          },
+        ],
+        orders: [
+          {
+            id: orderId,
+            order_number: 'BW-20261215-80273CAF',
+            customer_id: 'cust-1',
+            facility_id: 'e439908d-07ef-4ba2-b208-3b8d8423ce56',
+            current_status: 'picked_up',
+            pickup_scheduled_at: '2026-12-15T10:00:00Z',
+            pickup_slot_label: 'Morning',
+            pickup_address_id: 'addr-1',
+            delivery_address_id: 'addr-1',
+          },
+        ],
+        customer_addresses: [
+          {
+            id: 'addr-1',
+            label: 'Home',
+            address_line1: '1 Rd',
+            address_line2: null,
+            city: 'Hyd',
+            state: 'TS',
+            postal_code: '500068',
+            latitude: 17.375,
+            longitude: 78.555,
+          },
+        ],
+        facilities: [
+          {
+            id: 'e439908d-07ef-4ba2-b208-3b8d8423ce56',
+            name: 'hythnagar',
+            address: 'haythnagar',
+            latitude: null,
+            longitude: null,
+          },
+        ],
+        order_items: [[{ id: 'item-1', item_name: 'Shirt', quantity: 2, weight_kg: null, customer_notes: null }]],
+        driver_navigation_events: [[]],
+        customers: [{ profile_id: 'cust-prof-1' }],
+        profiles: [{ full_name: 'Test Customer', phone: '+919876543210' }],
+      });
+
+      const result = await f.service.assignment('profile-own', orderId);
+      expect(result).toMatchObject({
+        id: 'assign-1',
+        orderId,
+        orderNumber: 'BW-20261215-80273CAF',
+        orderStatus: 'picked_up',
+        facility: {
+          id: 'e439908d-07ef-4ba2-b208-3b8d8423ce56',
+          name: 'hythnagar',
+          address: 'haythnagar',
+        },
+      });
     });
   });
 });

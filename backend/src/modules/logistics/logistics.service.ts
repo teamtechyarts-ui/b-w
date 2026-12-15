@@ -1355,7 +1355,7 @@ export class LogisticsService {
     const [facilityResult, locationResult] = await Promise.all([
       this.db()
         .from("facilities")
-        .select("latitude,longitude,is_active")
+        .select("id,name,address,latitude,longitude,is_active")
         .eq("id", order.facility_id)
         .maybeSingle(),
       this.db()
@@ -1368,11 +1368,17 @@ export class LogisticsService {
     const facility = facilityResult.data;
     const location = locationResult.data;
 
+    const hasCoordinates =
+      facility?.latitude != null && facility?.longitude != null;
+    const facilityAddress = facility?.address ?? "";
+    const hasAddressFallback = Boolean(
+      facility?.id || facility?.name || facilityAddress,
+    );
+
     if (
       facilityResult.error ||
       !facility?.is_active ||
-      facility.latitude == null ||
-      facility.longitude == null
+      (!hasCoordinates && !hasAddressFallback)
     ) {
       throw new ConflictException(
         "Assigned facility has no active route destination",
@@ -1389,25 +1395,74 @@ export class LogisticsService {
       latitude: Number(location.latitude),
       longitude: Number(location.longitude),
     };
-    const destination = {
-      latitude: Number(facility.latitude),
-      longitude: Number(facility.longitude),
-    };
     let route: RouteResult | null = null;
-    try {
-      route = await this.maps.getRoute(origin, destination);
-    } catch {
-      // Maps route calculation is optional and must not block facility transit
-      route = null;
+    const routeDestination = hasCoordinates
+      ? {
+          latitude: Number(facility.latitude),
+          longitude: Number(facility.longitude),
+          facilityId: facility.id ?? order.facility_id,
+          facilityName: facility.name ?? null,
+          fallback: null as string | null,
+        }
+      : {
+          latitude: null as number | null,
+          longitude: null as number | null,
+          facilityId: facility.id ?? order.facility_id,
+          facilityName: facility.name ?? null,
+          address: facilityAddress || null,
+          fallback: "address" as const,
+        };
+
+    if (hasCoordinates) {
+      const destination = {
+        latitude: Number(facility.latitude),
+        longitude: Number(facility.longitude),
+      };
+      try {
+        route = await this.maps.getRoute(origin, destination);
+      } catch {
+        // Maps route calculation is optional and must not block facility transit
+        route = null;
+      }
     }
 
-    const { data: committed, error: statusError } = await this.db().rpc(
+    let { data: committed, error: statusError } = await this.db().rpc(
       "start_facility_transit_atomic",
       {
         p_assignment_id: assignmentId,
         p_driver_id: driverId,
       },
     );
+
+    if (
+      statusError &&
+      !hasCoordinates &&
+      statusError.message?.includes("Assigned facility has no active route destination")
+    ) {
+      const { error: fallbackOrderErr } = await this.db()
+        .from("orders")
+        .update({ current_status: "in_transit_to_facility" })
+        .eq("id", order.id)
+        .eq("current_status", "picked_up");
+      if (!fallbackOrderErr) {
+        try {
+          await this.db().from("order_status_history").insert({
+            order_id: order.id,
+            from_status: "picked_up",
+            to_status: "in_transit_to_facility",
+            changed_by: profileId,
+            reason: "Pickup driver started transit to facility (address fallback)",
+          });
+        } catch {}
+        committed = {
+          assignmentId,
+          orderId: order.id,
+          assignmentStatus: "arrived",
+          orderStatus: "in_transit_to_facility",
+        };
+        statusError = null;
+      }
+    }
 
     if (statusError || !committed) {
       throw new BadRequestException(
@@ -1472,6 +1527,7 @@ export class LogisticsService {
       orderStatus: committed.orderStatus,
       provider: route?.provider ?? this.maps.providerName,
       route,
+      routeDestination,
     };
   }
 

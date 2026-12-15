@@ -236,4 +236,55 @@ describe('ClaimsService Security & Isolation Matrix', () => {
       'https://storage.example.com/photo.webp?signed=1',
     );
   });
+
+  it('falls back cleanly to duplicate-check + insert when RPC hits 42P10 ON CONFLICT error', async () => {
+    const rpc = jest.fn().mockResolvedValue({
+      data: null,
+      error: {
+        code: '42P10',
+        message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification',
+      },
+    });
+    const insertedClaim = {
+      id: 'claim-fallback-1',
+      order_id: 'order-1',
+      customer_id: 'customer-1',
+      claim_type: 'damage',
+      description: 'Collar tear after wash.',
+      status: 'submitted',
+    };
+    const from = jest.fn((table: string) => {
+      const q: any = {};
+      for (const m of ['select', 'eq', 'order', 'insert']) {
+        q[m] = jest.fn(() => q);
+      }
+      q.maybeSingle = jest.fn().mockResolvedValue(
+        table === 'customers'
+          ? { data: { id: 'customer-1' }, error: null }
+          : table === 'orders'
+            ? {
+                data: {
+                  id: 'order-1',
+                  customer_id: 'customer-1',
+                  current_status: 'claim_period_active',
+                  claim_deadline_at: new Date(Date.now() + 3600_000).toISOString(),
+                },
+                error: null,
+              }
+            : { data: null, error: null },
+      );
+      q.single = jest.fn().mockResolvedValue({ data: insertedClaim, error: null });
+      return q;
+    });
+
+    const service = new ClaimsService({ admin: { rpc, from } } as any);
+    const res = await service.create('profile-1', 'order-1', {
+      clientRequestId: '00000000-0000-4000-8000-000000000009',
+      claimType: 'damage',
+      description: 'Collar tear after wash.',
+    });
+
+    expect(res).toEqual({ ...insertedClaim, duplicate: false });
+    expect(from).toHaveBeenCalledWith('customer_order_claims');
+  });
 });

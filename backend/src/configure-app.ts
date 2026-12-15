@@ -75,15 +75,20 @@ export async function configureApp(app: NestFastifyApplication) {
   // Server Timing & Trace ID instrumentation
   app.useGlobalInterceptors(new ServerTimingInterceptor());
 
-  // Swagger API documentation
-  const config = new DocumentBuilder()
-    .setTitle('Bright & White API')
-    .setDescription('Bright & White Laundry Management API')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
+  // Swagger API documentation (disabled in production unless explicitly enabled)
+  if (
+    process.env.NODE_ENV !== 'production' ||
+    process.env.ENABLE_SWAGGER === 'true'
+  ) {
+    const config = new DocumentBuilder()
+      .setTitle('Bright & White API')
+      .setDescription('Bright & White Laundry Management API')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
 
-  const document = SwaggerModule.createDocument(app, config);
+    const document = SwaggerModule.createDocument(app, config);
 
-  SwaggerModule.setup('docs', app, document);
+    SwaggerModule.setup('docs', app, document);
+  }
 }

@@ -15,7 +15,10 @@ function queryResult(data: any, error: any = null) {
 }
 
 describe("LogisticsService facility transit", () => {
-  function fixture(assignmentOverrides: Record<string, unknown> = {}) {
+  function fixture(
+    assignmentOverrides: Record<string, unknown> = {},
+    facilityOverrides: Record<string, unknown> = {},
+  ) {
     const insert = jest.fn().mockResolvedValue({ error: null });
     const tables: Record<string, any> = {
       drivers: queryResult({
@@ -35,9 +38,13 @@ describe("LogisticsService facility transit", () => {
         facility_id: "facility-1",
       }),
       facilities: queryResult({
+        id: "facility-1",
+        name: "Central Facility",
+        address: "Hyderabad",
         latitude: 17.385,
         longitude: 78.4867,
         is_active: true,
+        ...facilityOverrides,
       }),
       driver_live_locations: queryResult({
         latitude: 17.4401,
@@ -172,6 +179,45 @@ describe("LogisticsService facility transit", () => {
     ).rejects.toBeInstanceOf(ConflictException);
     expect(f.maps.getRoute).not.toHaveBeenCalled();
     expect(f.rpc).not.toHaveBeenCalled();
+  });
+
+  it("falls back to facility address/ID route destination when facility coordinates are null", async () => {
+    const f = fixture(
+      {},
+      {
+        id: "e439908d-07ef-4ba2-b208-3b8d8423ce56",
+        name: "hythnagar",
+        address: "haythnagar",
+        latitude: null,
+        longitude: null,
+        is_active: true,
+      },
+    );
+
+    await expect(
+      f.service.startFacilityTransit("driver-profile-1", "assignment-1"),
+    ).resolves.toMatchObject({
+      assignmentId: "assignment-1",
+      orderId: "order-1",
+      orderStatus: "in_transit_to_facility",
+      route: null,
+      routeDestination: {
+        facilityId: "e439908d-07ef-4ba2-b208-3b8d8423ce56",
+        facilityName: "hythnagar",
+        address: "haythnagar",
+        fallback: "address",
+        latitude: null,
+        longitude: null,
+      },
+    });
+    expect(f.maps.getRoute).not.toHaveBeenCalled();
+    expect(f.rpc).toHaveBeenCalledWith(
+      "start_facility_transit_atomic",
+      {
+        p_assignment_id: "assignment-1",
+        p_driver_id: "driver-1",
+      },
+    );
   });
 });
 

@@ -1,10 +1,15 @@
 import {apiRequest} from './api';
 
+export type CodPayoutMethod = 'upi' | 'bank_transfer' | 'cash_driver';
+
 export type IssueClaim = {id: string; order_id: string; claim_type: string; description: string; status: string; created_at: string;
-  resolution_notes?: string | null; customer_claim_photos?: Array<{id: string; storage_path: string; signedUrl: string}>};
+  resolution_notes?: string | null; payout_method?: CodPayoutMethod | null; payout_details?: Record<string, any> | null;
+  customer_claim_photos?: Array<{id: string; storage_path: string; signedUrl: string}>};
 export type IssueRefund = {id: string; payment_order_id?: string | null; payment_transaction_id?: string | null;
   amount: number | string; reason: string; status: string;
   is_cancellation_refund: boolean; decision_notes?: string | null; created_at: string;
+  payout_method?: CodPayoutMethod | null; payout_destination?: Record<string, any> | null;
+  utr_reference?: string | null; settled_at?: string | null;
   order_id?: string | null; payment_orders?: {order_id: string} | null};
 export type IssuePayment = {id: string; order_id: string; provider: string; amount: number | string; status: string;
   refundableAmount: number; refund_requests: IssueRefund[]};
@@ -50,11 +55,30 @@ export const decideAdminClaim = (
       },
     },
   );
-export function requestAdminRefund(token: string, orderId: string, paymentId: string, amount: number, reason: string) {
+export function requestAdminRefund(
+  token: string,
+  orderId: string,
+  paymentId: string,
+  amount: number,
+  reason: string,
+  payoutOptions?: {
+    payoutMethod?: CodPayoutMethod;
+    payoutDestination?: Record<string, any>;
+  },
+) {
   if (!Number.isFinite(amount) || amount <= 0 || Math.abs(Math.round(amount * 100) - amount * 100) > 0.000001)
     throw new Error('Enter a positive refund amount in rupees.');
   return apiRequest(`${base}/orders/${encodeURIComponent(orderId)}/payments/${encodeURIComponent(paymentId)}/refunds`,
-    {accessToken: token, method: 'POST', body: {amount, reason: validNotes(reason)}});
+    {
+      accessToken: token,
+      method: 'POST',
+      body: {
+        amount,
+        reason: validNotes(reason),
+        ...(payoutOptions?.payoutMethod ? {payoutMethod: payoutOptions.payoutMethod} : {}),
+        ...(payoutOptions?.payoutDestination ? {payoutDestination: payoutOptions.payoutDestination} : {}),
+      },
+    });
 }
 export const approveAdminRefund = (token: string, orderId: string, refundId: string, notes: string) =>
   apiRequest(`${base}/orders/${encodeURIComponent(orderId)}/refunds/${encodeURIComponent(refundId)}/approve`,
@@ -62,6 +86,16 @@ export const approveAdminRefund = (token: string, orderId: string, refundId: str
 export const executeAdminRefund = (token: string, orderId: string, refundId: string, notes?: string) =>
   apiRequest(`${base}/orders/${encodeURIComponent(orderId)}/refunds/${encodeURIComponent(refundId)}/execute`,
     {accessToken: token, method: 'POST', body: {notes: notes ? validNotes(notes) : 'Executing approved refund'}});
+export const settleAdminRefund = (token: string, orderId: string, refundId: string, utrReference?: string, notes?: string) =>
+  apiRequest(`${base}/orders/${encodeURIComponent(orderId)}/refunds/${encodeURIComponent(refundId)}/settle`,
+    {
+      accessToken: token,
+      method: 'POST',
+      body: {
+        ...(utrReference?.trim() ? {utrReference: utrReference.trim()} : {}),
+        ...(notes?.trim() ? {notes: validNotes(notes)} : {}),
+      },
+    });
 export const rejectAdminRefund = (token: string, orderId: string, refundId: string, notes: string) =>
   apiRequest(`${base}/orders/${encodeURIComponent(orderId)}/refunds/${encodeURIComponent(refundId)}/reject`,
     {accessToken: token, method: 'POST', body: {notes: validNotes(notes)}});

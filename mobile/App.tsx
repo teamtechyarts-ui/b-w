@@ -9,6 +9,7 @@ import {useSessionBootstrap} from './src/hooks/useSessionBootstrap';
 import {useNotificationBadge} from './src/hooks/useNotificationBadge';
 import {assertSafeMobileConfiguration} from './src/config/environment';
 import {clearOrderAttempt, loadOrderAttempt, saveOrderAttempt} from './src/services/orderAttemptStorage';
+import {updateStoredProfile} from './src/services/sessionManager';
 
 import {
   ActivityIndicator,
@@ -89,6 +90,14 @@ import FacilityVerificationScreen from './src/screens/FacilityVerificationScreen
 import DriverNotificationsScreen from './src/screens/DriverNotificationsScreen';
 import DriverJobDetailScreen from './src/screens/DriverJobDetailScreen';
 import {stopDriverTripBackground} from './src/services/driverTripBackground';
+import {signOutGoogle} from './src/services/googleAuth';
+import {
+  chooseConditionPhotos,
+  MAX_CONDITION_PHOTOS,
+  uploadCheckoutConditionPhoto,
+  uploadConditionPhotosBatch,
+  type PendingConditionPhoto,
+} from './src/services/conditionPhotosApi';
 import {accountRoleFromProfile} from './src/services/driverProfileApi';
 import {customerNameFromProfile} from './src/services/profileApi';
 import SupportScreen from './src/screens/SupportScreen';
@@ -287,6 +296,112 @@ export default function App() {
     useState<
       string | null
     >(null);
+  const [checkoutConditionPhotos, setCheckoutConditionPhotos] = useState<
+    PendingConditionPhoto[]
+  >([]);
+  const [checkoutConditionPhotoError, setCheckoutConditionPhotoError] =
+    useState('');
+  const [checkoutConditionPhotoNotice, setCheckoutConditionPhotoNotice] =
+    useState('');
+  const [uploadingCheckoutPhotos, setUploadingCheckoutPhotos] =
+    useState(false);
+  const [checkoutPhotoProgress, setCheckoutPhotoProgress] = useState<{
+    completed: number;
+    total: number;
+  } | null>(null);
+
+  const runCheckoutPhotoBatchUpload = async (
+    batch: PendingConditionPhoto[],
+  ) => {
+    if (!accessToken || batch.length === 0) return;
+    setUploadingCheckoutPhotos(true);
+    setCheckoutPhotoProgress({completed: 0, total: batch.length});
+    try {
+      await uploadConditionPhotosBatch(
+        batch,
+        async photo => {
+          const uploaded = await uploadCheckoutConditionPhoto(accessToken, photo);
+          return uploaded.storagePath;
+        },
+        {
+          onPhotoUpdate: (photoId, patch) => {
+            setCheckoutConditionPhotos(prev =>
+              prev.map(p => (p.id === photoId ? {...p, ...patch} : p)),
+            );
+          },
+          onProgress: setCheckoutPhotoProgress,
+        },
+      );
+    } finally {
+      setUploadingCheckoutPhotos(false);
+      setCheckoutPhotoProgress(null);
+    }
+  };
+
+  const handleAddCheckoutConditionPhoto = async (
+    source: 'camera' | 'library',
+  ) => {
+    setCheckoutConditionPhotoError('');
+    setCheckoutConditionPhotoNotice('');
+    const remaining = MAX_CONDITION_PHOTOS - checkoutConditionPhotos.length;
+    if (remaining <= 0) {
+      setCheckoutConditionPhotoError(
+        `You can attach up to ${MAX_CONDITION_PHOTOS} garment photos.`,
+      );
+      return;
+    }
+    try {
+      const existingFingerprints = new Set(
+        checkoutConditionPhotos
+          .map(p => p.fingerprint)
+          .filter((fp): fp is string => Boolean(fp)),
+      );
+      const result = await chooseConditionPhotos(
+        source,
+        remaining,
+        existingFingerprints,
+      );
+      if (result.notice) {
+        setCheckoutConditionPhotoNotice(result.notice);
+      }
+      if (result.errors.length > 0) {
+        setCheckoutConditionPhotoError(result.errors[0]);
+      }
+      if (result.photos.length > 0) {
+        const queued = result.photos.slice(0, remaining);
+        setCheckoutConditionPhotos(prev =>
+          [...prev, ...queued].slice(0, MAX_CONDITION_PHOTOS),
+        );
+        await runCheckoutPhotoBatchUpload(queued);
+      }
+    } catch (err: any) {
+      setCheckoutConditionPhotoError(
+        err?.message || 'Unable to add garment photo.',
+      );
+    }
+  };
+
+  const handleRetryCheckoutConditionPhoto = async (photoId: string) => {
+    const target = checkoutConditionPhotos.find(p => p.id === photoId);
+    if (!target) return;
+    setCheckoutConditionPhotoError('');
+    await runCheckoutPhotoBatchUpload([target]);
+  };
+
+  const handleRemoveCheckoutConditionPhoto = (photoId: string) => {
+    setCheckoutConditionPhotoError('');
+    setCheckoutConditionPhotoNotice('');
+    setCheckoutConditionPhotos(prev => prev.filter(p => p.id !== photoId));
+  };
+
+  const handleUpdateCheckoutConditionPhotoCaption = (
+    photoId: string,
+    caption: string,
+  ) => {
+    setCheckoutConditionPhotos(prev =>
+      prev.map(p => (p.id === photoId ? {...p, caption} : p)),
+    );
+  };
 
   /*
    * CART
@@ -974,6 +1089,20 @@ const useSelectedLocation =
           true,
         );
 
+        const uploadedConditionPhotos =
+          !createdOrderRef.current && checkoutConditionPhotos.length > 0
+            ? await Promise.all(
+                checkoutConditionPhotos.map(async photo => {
+                  if (photo.uploadStatus === 'failed') {
+                    throw new Error(
+                      'One or more garment photos failed to upload. Please retry or remove them.',
+                    );
+                  }
+                  return uploadCheckoutConditionPhoto(accessToken, photo);
+                }),
+              )
+            : undefined;
+
         const orderInput: CreateOrderInput = {
               pickupAddressId:
                 selectedAddress.id,
@@ -990,6 +1119,12 @@ const useSelectedLocation =
               couponCode: appliedCoupon?.code,
               loyaltyPointsToRedeem: loyaltyPoints || undefined,
               packageSubscriptionId: selectedPackage?.id,
+              ...(uploadedConditionPhotos && uploadedConditionPhotos.length > 0
+                ? {conditionPhotos: uploadedConditionPhotos}
+                : {}),
+              ...((profile as any)?.phone
+                ? {contactPhone: String((profile as any).phone)}
+                : {}),
 
               termsAccepted:
                 true,
@@ -1129,6 +1264,12 @@ const useSelectedLocation =
 
         resetPaymentState();
 
+        setCheckoutConditionPhotos([]);
+        setCheckoutConditionPhotoError('');
+        setCheckoutConditionPhotoNotice('');
+        setUploadingCheckoutPhotos(false);
+        setCheckoutPhotoProgress(null);
+
         if (
           navigationRef.isReady()
         ) {
@@ -1249,6 +1390,7 @@ const useSelectedLocation =
     async () => {
       await unregisterDeviceToken(accessToken).catch(() => {});
       await stopDriverTripBackground().catch(() => {});
+      await signOutGoogle().catch(() => {});
       createdOrderRef.current = null;
       orderAttemptRef.current = null;
       await clearOrderAttempt();
@@ -1582,7 +1724,7 @@ const useSelectedLocation =
             {() => <BenefitsScreen accessToken={accessToken} onBack={goBack} />}
           </Stack.Screen>
           <Stack.Screen name="Account">
-            {() => <CustomerTabFrame active="account" onHome={resetToHome} onOrders={openOrders} onAccount={() => {}}><AccountScreen onLogout={logout} onOpen={destination => {
+            {() => <CustomerTabFrame active="account" onHome={resetToHome} onOrders={openOrders} onAccount={() => {}}><AccountScreen userName={(profile as any)?.full_name ?? null} userEmail={(profile as any)?.email ?? null} userPhone={(profile as any)?.phone ?? null} onLogout={logout} onOpen={destination => {
               if (!navigationRef.isReady()) return;
               if (destination === 'profile') navigationRef.navigate('Profile');
               else if (destination === 'addresses') navigationRef.navigate('Addresses', {mode: 'manage'});
@@ -1607,10 +1749,18 @@ const useSelectedLocation =
             {() => (
               <ProfileScreen
                 accessToken={accessToken}
+                fallbackEmail={(profile as any)?.email ?? null}
+                fallbackName={(profile as any)?.full_name ?? null}
                 onBack={goBack}
                 onAddresses={() => navigationRef.isReady() && navigationRef.navigate('Addresses', {mode: 'manage'})}
                 onLogout={logout}
-                onProfileUpdated={updatedName => setProfile((current: any) => (current ? {...current, full_name: updatedName} : current))}
+                onProfileUpdated={updatedName => {
+                  setProfile((current: any) => {
+                    const next = current ? {...current, full_name: updatedName} : {full_name: updatedName};
+                    void updateStoredProfile(next);
+                    return next;
+                  });
+                }}
               />
             )}
           </Stack.Screen>
@@ -1927,6 +2077,31 @@ const useSelectedLocation =
                     );
                   }
                 }}
+                customerPhone={
+                  (profile as any)?.phone ||
+                  (profile as any)?.contact_phone ||
+                  (selectedAddress as any)?.phone ||
+                  (selectedAddress as any)?.contact_phone ||
+                  null
+                }
+                onPhoneSaved={savedPhone => {
+                  setProfile((current: any) => {
+                    const next = current ? {...current, phone: savedPhone} : {phone: savedPhone};
+                    void updateStoredProfile(next);
+                    return next;
+                  });
+                }}
+                conditionPhotos={checkoutConditionPhotos}
+                conditionPhotoError={checkoutConditionPhotoError}
+                conditionPhotoNotice={checkoutConditionPhotoNotice}
+                uploadingConditionPhotos={uploadingCheckoutPhotos}
+                conditionPhotoProgress={checkoutPhotoProgress}
+                onAddConditionPhoto={handleAddCheckoutConditionPhoto}
+                onRemoveConditionPhoto={handleRemoveCheckoutConditionPhoto}
+                onRetryConditionPhoto={handleRetryCheckoutConditionPhoto}
+                onUpdateConditionPhotoCaption={
+                  handleUpdateCheckoutConditionPhotoCaption
+                }
               />
             )}
           </Stack.Screen>

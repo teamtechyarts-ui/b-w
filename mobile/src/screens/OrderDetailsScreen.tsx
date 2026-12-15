@@ -10,6 +10,7 @@ import {
   AppState,
   AppStateStatus,
   BackHandler,
+  Image,
   Platform,
   RefreshControl,
   ScrollView,
@@ -22,6 +23,8 @@ import {SafeAreaView} from 'react-native-safe-area-context';
 import {useSafeFocusEffect} from '../hooks/useSafeFocusEffect';
 
 import {formatPaymentMethod, customerTimelineReason} from '../utils/customerPresentation';
+import {deviceReachableUploadUrl} from '../services/claimsApi';
+import {EXPIRED_PHOTO_NOTICE} from '../services/conditionPhotosApi';
 import {getMyAddresses} from '../services/customersApi';
 import type {AddressItem} from '../types/address';
 import LoadingView from '../components/LoadingView';
@@ -795,6 +798,40 @@ export default function OrderDetailsScreen({
           ))}
         </View>
 
+        {order.condition_photos && order.condition_photos.length > 0 ? (
+          <>
+            <Text style={styles.sectionHeader}>GARMENT CONDITION PHOTOS</Text>
+            <View style={styles.card}>
+              {order.condition_photos.map(photo => (
+                <View key={photo.id} style={styles.conditionPhotoItem}>
+                  <Text style={styles.conditionPhotoRole}>
+                    {photo.uploader_role === 'driver'
+                      ? 'Pickup Driver Proof'
+                      : 'Customer Booking Photo'}
+                  </Text>
+                  {photo.expired || !photo.signedUrl ? (
+                    <View style={styles.expiredPhotoNoticeBox}>
+                      <Text style={styles.expiredPhotoNoticeText}>
+                        {photo.expiredMessage || EXPIRED_PHOTO_NOTICE}
+                      </Text>
+                    </View>
+                  ) : (
+                    <Image
+                      source={{uri: deviceReachableUploadUrl(photo.signedUrl)}}
+                      style={styles.conditionPhotoImage}
+                    />
+                  )}
+                  {photo.caption ? (
+                    <Text style={styles.conditionPhotoCaption}>
+                      {photo.caption}
+                    </Text>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          </>
+        ) : null}
+
         {/* Addresses */}
         <Text style={styles.sectionHeader}>PICKUP ADDRESS</Text>
         <View style={styles.card}>
@@ -1295,5 +1332,36 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
+  },
+  conditionPhotoItem: {
+    marginBottom: 12,
+    gap: 6,
+  },
+  conditionPhotoRole: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1F5849',
+  },
+  conditionPhotoImage: {
+    width: '100%',
+    height: 150,
+    borderRadius: 10,
+    backgroundColor: '#F3F4F6',
+  },
+  conditionPhotoCaption: {
+    fontSize: 12,
+    color: '#4A463F',
+  },
+  expiredPhotoNoticeBox: {
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+  },
+  expiredPhotoNoticeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#92400E',
   },
 });

@@ -11,12 +11,14 @@ import {
   GOOGLE_WEB_CLIENT_ID,
 } from '../config/environment';
 import {signInWithGoogleIdToken} from './authApi';
+import {apiRequest} from './api';
 import {accountRoleFromProfile} from './driverProfileApi';
 import type {AuthSessionResponse} from '../types/session';
 
 const GSI_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 
 let configuredNativeClientId: string | null = null;
+let cachedRemoteWebClientId: string | null = null;
 let activeWebCredentialHandler: ((response: {credential?: string}) => void) | null =
   null;
 let gsiScriptPromise: Promise<void> | null = null;
@@ -53,8 +55,9 @@ export function getGoogleClientConfig() {
   };
 }
 
-export function ensureGoogleSignInConfigured(): string {
-  const {androidClientId, webClientId} = getGoogleClientConfig();
+export function ensureGoogleSignInConfigured(overrideWebClientId?: string): string {
+  const {androidClientId, webClientId: envWebClientId} = getGoogleClientConfig();
+  const webClientId = (overrideWebClientId || envWebClientId || cachedRemoteWebClientId || '').trim();
   if (!webClientId) {
     throw new Error(
       'Google Sign-In is not configured yet. Set BW_GOOGLE_WEB_CLIENT_ID in mobile/.env (Web OAuth Client ID from Google Cloud project brightandwhite).',
@@ -68,11 +71,33 @@ export function ensureGoogleSignInConfigured(): string {
   if (Platform.OS !== 'web' && configuredNativeClientId !== webClientId) {
     GoogleSignin.configure({
       webClientId,
+      offlineAccess: false,
       scopes: ['email', 'profile'],
     });
     configuredNativeClientId = webClientId;
   }
   return webClientId;
+}
+
+export async function resolveGoogleSignInConfigured(): Promise<string> {
+  const {webClientId} = getGoogleClientConfig();
+  const localId = (webClientId || cachedRemoteWebClientId || '').trim();
+  if (localId) {
+    return ensureGoogleSignInConfigured(localId);
+  }
+
+  try {
+    const remote = await apiRequest<{googleWebClientId?: string | null}>('/auth/public-config');
+    const fetchedId = remote?.googleWebClientId?.trim() || '';
+    if (fetchedId) {
+      cachedRemoteWebClientId = fetchedId;
+      return ensureGoogleSignInConfigured(fetchedId);
+    }
+  } catch {
+    // Fall through to standard configuration error if backend fallback is unreachable
+  }
+
+  return ensureGoogleSignInConfigured();
 }
 
 function getWebGoogleAccountsId(): any {
@@ -369,8 +394,17 @@ async function completeCustomerGoogleSession(
   return response;
 }
 
+export async function signOutGoogle(): Promise<void> {
+  if (Platform.OS === 'web') {
+    getWebGoogleAccountsId()?.disableAutoSelect?.();
+    return;
+  }
+  await GoogleSignin.signOut().catch(() => {});
+  await GoogleSignin.revokeAccess().catch(() => {});
+}
+
 export async function signInWithGoogle(): Promise<AuthSessionResponse | null> {
-  const webClientId = ensureGoogleSignInConfigured();
+  const webClientId = await resolveGoogleSignInConfigured();
 
   if (Platform.OS === 'web') {
     const webResult = await signInWithGoogleWeb(webClientId);
@@ -385,6 +419,8 @@ export async function signInWithGoogle(): Promise<AuthSessionResponse | null> {
 
   try {
     await GoogleSignin.hasPlayServices({showPlayServicesUpdateDialog: true});
+    // Clear any cached Play Services account selection so the native account chooser always appears
+    await GoogleSignin.signOut().catch(() => {});
     const response = await GoogleSignin.signIn();
 
     if (isCancelledResponse(response)) {
@@ -409,6 +445,20 @@ export async function signInWithGoogle(): Promise<AuthSessionResponse | null> {
       if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
         throw new Error('Google Play Services is unavailable or out of date on this device.');
       }
+      if (
+        err.code === '10' ||
+        err.code === 'DEVELOPER_ERROR' ||
+        String(err.message || '').includes('DEVELOPER_ERROR')
+      ) {
+        throw new Error(
+          'Google Sign-In configuration mismatch (DEVELOPER_ERROR). Verify that Android package "in.brightandwhite.app" and your keystore SHA-1 match the Android OAuth Client in Google Cloud Console.',
+        );
+      }
+    }
+    if (String(err?.message || '').includes('DEVELOPER_ERROR')) {
+      throw new Error(
+        'Google Sign-In configuration mismatch (DEVELOPER_ERROR). Verify that Android package "in.brightandwhite.app" and your keystore SHA-1 match the Android OAuth Client in Google Cloud Console.',
+      );
     }
     throw err;
   }

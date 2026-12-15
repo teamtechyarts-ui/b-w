@@ -325,6 +325,7 @@ export class OtpService {
     orderId: string,
     type: string,
     otp: string,
+    photoPaths?: string[],
   ) {
     this.validateType(type);
 
@@ -456,6 +457,31 @@ export class OtpService {
       );
     }
 
+    const cleanPhotoPaths = (photoPaths ?? [])
+      .map(p => (typeof p === 'string' ? p.trim() : ''))
+      .filter(Boolean);
+
+    if (cleanPhotoPaths.length > 5) {
+      throw new BadRequestException(
+        'At most 5 pickup condition photos are allowed per order.',
+      );
+    }
+
+    if (cleanPhotoPaths.length === 0) {
+      const { count: existingDriverPhotoCount } = await this.db()
+        .from('order_condition_photos')
+        .select('id', { count: 'exact', head: true })
+        .eq('order_id', orderId)
+        .eq('uploader_role', 'driver')
+        .is('deleted_at', null);
+
+      if ((existingDriverPhotoCount ?? 0) < 1) {
+        throw new BadRequestException(
+          'At least one pickup condition photo is required before completing pickup.',
+        );
+      }
+    }
+
     const {
       data: verification,
       error: completionError,
@@ -472,6 +498,9 @@ export class OtpService {
           String(
             data.otp_hash,
           ),
+        ...(cleanPhotoPaths.length > 0
+          ? { p_photo_paths: cleanPhotoPaths }
+          : {}),
       },
     );
 

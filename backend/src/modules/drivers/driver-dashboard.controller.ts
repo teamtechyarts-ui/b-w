@@ -1,4 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { RolesGuard } from '../../common/guards/roles.guard';
 import { DriversService } from './drivers.service';
 import { DriverOrderLookupDto } from './dto/driver-order-lookup.dto';
 import { ClaimJobDto } from './dto/claim-job.dto';
@@ -10,6 +12,13 @@ export class DriverDashboardController {
   @Get('dashboard')
   dashboard(@Req() request: any) {
     return this.drivers.dashboard(request.user.id);
+  }
+
+  @Post('facility-dropoff')
+  @UseGuards(RolesGuard)
+  @Roles('driver')
+  bulkFacilityDropoff(@Req() request: any) {
+    return this.drivers.bulkFacilityDropoff(request.user.id);
   }
 
   @Post('orders/lookup')

@@ -25,8 +25,12 @@ export function customerTimelineReason(value?: string | null): string | null {
   if (/Pickup OTP verified/i.test(trimmed)) {
     return 'Pickup OTP verified';
   }
-  if (/Seven-day delivery claim period started/i.test(trimmed)) {
-    return '7-day claim period started';
+  if (
+    /Seven-day delivery claim period started|24-hour delivery claim period started/i.test(
+      trimmed,
+    )
+  ) {
+    return '24-hour claim period started';
   }
   // Strip any internal assignment/order UUIDs e.g. (assignment 12345678-...)
   const sanitized = trimmed

@@ -74,4 +74,9 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
   isErrorWithCode: (err: any) => Boolean(err && typeof err.code === 'string'),
 }));
 
+jest.mock('react-native-image-picker', () => ({
+  launchCamera: jest.fn().mockResolvedValue({ didCancel: true }),
+  launchImageLibrary: jest.fn().mockResolvedValue({ didCancel: true }),
+}));
+
 

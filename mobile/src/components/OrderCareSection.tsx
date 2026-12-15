@@ -87,6 +87,11 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
   const [showClaim, setShowClaim] = useState(false);
   const [claimType, setClaimType] = useState<ClaimType>('damage');
   const [description, setDescription] = useState('');
+  const [claimPayoutMethod, setClaimPayoutMethod] = useState<'none' | 'upi' | 'bank_transfer'>('none');
+  const [claimUpiId, setClaimUpiId] = useState('');
+  const [claimAccountHolder, setClaimAccountHolder] = useState('');
+  const [claimAccountNumber, setClaimAccountNumber] = useState('');
+  const [claimIfsc, setClaimIfsc] = useState('');
   const [showNewClaimAddPhotos, setShowNewClaimAddPhotos] = useState(false);
   const [newClaimPendingPhotos, setNewClaimPendingPhotos] = useState<ClaimPhoto[]>([]);
   const [newClaimPhotoError, setNewClaimPhotoError] = useState<string | null>(null);
@@ -181,9 +186,58 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
     setSuccess(null);
     setNewClaimPhotoError(null);
 
+    if (claimPayoutMethod === 'upi') {
+      const trimmedUpi = claimUpiId.trim();
+      if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(trimmedUpi)) {
+        setBusy(false);
+        setActionError('Enter a valid UPI ID (e.g. yourname@upi).');
+        return;
+      }
+    } else if (claimPayoutMethod === 'bank_transfer') {
+      const digits = claimAccountNumber.replace(/\D/g, '');
+      const cleanIfsc = claimIfsc.trim().toUpperCase();
+      if (claimAccountHolder.trim().length < 2) {
+        setBusy(false);
+        setActionError('Enter the bank account holder name.');
+        return;
+      }
+      if (digits.length < 4) {
+        setBusy(false);
+        setActionError('Enter a valid bank account number.');
+        return;
+      }
+      if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(cleanIfsc)) {
+        setBusy(false);
+        setActionError('Enter a valid 11-character IFSC code (e.g. HDFC0001234).');
+        return;
+      }
+    }
+
     let createdClaim: CustomerClaim | null = null;
     try {
-      createdClaim = await createClaim(accessToken, order.id, claimType, description);
+      const payoutPreference =
+        claimPayoutMethod === 'upi'
+          ? {payoutMethod: 'upi' as const, payoutDetails: {upiId: claimUpiId.trim()}}
+          : claimPayoutMethod === 'bank_transfer'
+          ? {
+              payoutMethod: 'bank_transfer' as const,
+              payoutDetails: {
+                accountHolder: claimAccountHolder.trim(),
+                accountNumber: claimAccountNumber.trim(),
+                ifsc: claimIfsc.trim().toUpperCase(),
+              },
+            }
+          : undefined;
+      createdClaim = payoutPreference
+        ? await createClaim(
+            accessToken,
+            order.id,
+            claimType,
+            description,
+            undefined,
+            payoutPreference,
+          )
+        : await createClaim(accessToken, order.id, claimType, description);
     } catch (error) {
       setBusy(false);
       setActionError(message(error));
@@ -211,6 +265,11 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
 
     setShowClaim(false);
     setDescription('');
+    setClaimPayoutMethod('none');
+    setClaimUpiId('');
+    setClaimAccountHolder('');
+    setClaimAccountNumber('');
+    setClaimIfsc('');
     setNewClaimPendingPhotos([]);
     setShowNewClaimAddPhotos(false);
     setBusy(false);
@@ -592,6 +651,18 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
               !showClaim ? (
                 <View style={styles.noClaimPrompt}>
                   <Text style={styles.info}>Need help with this order?</Text>
+                  <Text style={styles.info}>
+                    Return and claim requests can be raised within 24 hours from delivery
+                    {order.claim_deadline_at
+                      ? ` (until ${new Date(order.claim_deadline_at).toLocaleString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        })})`
+                      : ''}
+                    .
+                  </Text>
                   <TouchableOpacity
                     accessibilityRole="button"
                     style={styles.raiseClaimBtn}
@@ -629,6 +700,86 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
                     multiline
                     style={styles.input}
                   />
+
+                  {(() => {
+                    const normalizedPaymentMethod = String(
+                      (order as any)?.paymentMethod ??
+                        (order as any)?.payment_method ??
+                        '',
+                    )
+                      .trim()
+                      .toLowerCase();
+                    return (
+                      normalizedPaymentMethod === 'cod' ||
+                      normalizedPaymentMethod === 'cash_on_delivery'
+                    );
+                  })() ? (
+                    <View style={styles.newClaimPhotoSection}>
+                      <Text style={styles.photoSectionTitle}>REFUND PAYOUT DETAILS (OPTIONAL)</Text>
+                      <Text style={styles.photoSectionSubtitle}>
+                        For paid COD orders, add your UPI ID or Bank Account for direct refund transfer.
+                      </Text>
+                      <View style={styles.choices}>
+                        {[
+                          {value: 'none' as const, label: 'Decide Later'},
+                          {value: 'upi' as const, label: 'UPI ID'},
+                          {value: 'bank_transfer' as const, label: 'Bank Account'},
+                        ].map(option => (
+                          <TouchableOpacity
+                            key={option.value}
+                            accessibilityRole="radio"
+                            accessibilityState={{selected: claimPayoutMethod === option.value}}
+                            onPress={() => setClaimPayoutMethod(option.value)}
+                            style={[styles.choice, claimPayoutMethod === option.value && styles.chosen]}>
+                            <Text style={[styles.choiceText, claimPayoutMethod === option.value && styles.chosenText]}>
+                              {option.label}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                      {claimPayoutMethod === 'upi' ? (
+                        <TextInput
+                          accessibilityLabel="UPI ID for refund"
+                          placeholder="yourname@upi"
+                          placeholderTextColor="#9E9E9E"
+                          autoCapitalize="none"
+                          value={claimUpiId}
+                          onChangeText={setClaimUpiId}
+                          style={styles.input}
+                        />
+                      ) : null}
+                      {claimPayoutMethod === 'bank_transfer' ? (
+                        <View style={{gap: 8}}>
+                          <TextInput
+                            accessibilityLabel="Account holder name"
+                            placeholder="Account Holder Name"
+                            placeholderTextColor="#9E9E9E"
+                            value={claimAccountHolder}
+                            onChangeText={setClaimAccountHolder}
+                            style={styles.input}
+                          />
+                          <TextInput
+                            accessibilityLabel="Bank account number"
+                            placeholder="Account Number"
+                            placeholderTextColor="#9E9E9E"
+                            keyboardType="number-pad"
+                            value={claimAccountNumber}
+                            onChangeText={setClaimAccountNumber}
+                            style={styles.input}
+                          />
+                          <TextInput
+                            accessibilityLabel="IFSC code"
+                            placeholder="IFSC Code (e.g. HDFC0001234)"
+                            placeholderTextColor="#9E9E9E"
+                            autoCapitalize="characters"
+                            value={claimIfsc}
+                            onChangeText={setClaimIfsc}
+                            style={styles.input}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
 
                   {/* New Claim Photos (Optional) */}
                   <View style={styles.newClaimPhotoSection}>

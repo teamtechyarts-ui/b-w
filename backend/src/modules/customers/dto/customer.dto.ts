@@ -6,6 +6,8 @@ export class UpdateCustomerDto {
   fullName?: string;
 
   @IsOptional() @IsString() avatarPath?: string;
+
+  @IsOptional() @IsString() @MaxLength(20) phone?: string;
 }
 
 export class CreateAddressDto {

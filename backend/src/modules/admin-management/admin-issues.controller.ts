@@ -1,5 +1,5 @@
 import {Body, Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards} from '@nestjs/common';
-import {IsBoolean, IsIn, IsNumber, IsOptional, IsString, MaxLength, Min} from 'class-validator';
+import {IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, MaxLength, Min} from 'class-validator';
 import {Roles} from '../../common/decorators/roles.decorator';
 import {RolesGuard} from '../../common/guards/roles.guard';
 import {AdminIssuesService} from './admin-issues.service';
@@ -16,6 +16,12 @@ class ClaimDecisionDto extends DecisionDto {
 class RefundRequestDto {
   @IsNumber({maxDecimalPlaces: 2}) @Min(0.01) amount!: number;
   @IsString() @MaxLength(500) reason!: string;
+  @IsOptional() @IsIn(['upi', 'bank_transfer', 'cash_driver']) payoutMethod?: 'upi' | 'bank_transfer' | 'cash_driver';
+  @IsOptional() @IsObject() payoutDestination?: Record<string, any>;
+}
+class SettleRefundDto {
+  @IsOptional() @IsString() @MaxLength(100) utrReference?: string;
+  @IsOptional() @IsString() @MaxLength(1000) notes?: string;
 }
 
 @Controller('admin/issues')
@@ -34,8 +40,11 @@ export class AdminIssuesController {
     });
   }
   @Post('orders/:orderId/payments/:paymentId/refunds') requestRefund(@Req() req: any,
-    @Param('orderId', ParseUUIDPipe) orderId: string, @Param('paymentId', ParseUUIDPipe) paymentId: string, @Body() body: RefundRequestDto) {
-    return this.issues.requestRefund(req.user.id, orderId, paymentId, body.amount, body.reason);
+    @Param('orderId', ParseUUIDPipe) orderId: string, @Param('paymentId') paymentId: string, @Body() body: RefundRequestDto) {
+    return this.issues.requestRefund(req.user.id, orderId, paymentId, body.amount, body.reason, {
+      payoutMethod: body.payoutMethod,
+      payoutDestination: body.payoutDestination,
+    });
   }
   @Post('orders/:orderId/refunds/:refundId/approve') approveRefund(@Req() req: any,
     @Param('orderId', ParseUUIDPipe) orderId: string, @Param('refundId', ParseUUIDPipe) refundId: string, @Body() body: DecisionDto) {
@@ -45,9 +54,29 @@ export class AdminIssuesController {
     @Param('orderId', ParseUUIDPipe) orderId: string, @Param('refundId', ParseUUIDPipe) refundId: string, @Body() body: DecisionDto) {
     return this.issues.executeRefund(req.user.id, orderId, refundId, body?.notes);
   }
+  @Post('orders/:orderId/refunds/:refundId/settle') settleRefund(@Req() req: any,
+    @Param('orderId', ParseUUIDPipe) orderId: string, @Param('refundId', ParseUUIDPipe) refundId: string, @Body() body: SettleRefundDto) {
+    return this.issues.settleRefund(req.user.id, orderId, refundId, body?.utrReference, body?.notes);
+  }
   @Post('orders/:orderId/refunds/:refundId/reject') rejectRefund(@Req() req: any,
     @Param('orderId', ParseUUIDPipe) orderId: string, @Param('refundId', ParseUUIDPipe) refundId: string, @Body() body: DecisionDto) {
     return this.issues.rejectRefund(req.user.id, orderId, refundId, body.notes);
+  }
+}
+
+@Controller('admin/refunds')
+@UseGuards(RolesGuard)
+@Roles('admin')
+export class AdminRefundsController {
+  constructor(private readonly issues: AdminIssuesService) {}
+
+  @Post(':refundId/settle')
+  settleRefund(
+    @Req() req: any,
+    @Param('refundId', ParseUUIDPipe) refundId: string,
+    @Body() body: SettleRefundDto,
+  ) {
+    return this.issues.settleRefund(req.user.id, null, refundId, body?.utrReference, body?.notes);
   }
 }
 

@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useState} from 'react';
-import {ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View} from 'react-native';
+import {ActivityIndicator, Image, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {AdminOrderDetail, canAdminCancelOrder, cancelAdminOrder, getAdminOrder} from '../services/adminManagementApi';
+import {AdminOrderDetail, AdminOrderPhoto, canAdminCancelOrder, cancelAdminOrder, getAdminOrder} from '../services/adminManagementApi';
 import QrGraphic from '../components/QrGraphic';
 import {formatPaymentMethod} from '../utils/customerPresentation';
 import {useOrderRealtime} from '../hooks/useRealtime';
@@ -16,6 +16,7 @@ export default function AdminOrderDetailScreen({accessToken, orderId, onBack}: P
   const [reason, setReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [success, setSuccess] = useState('');
+  const [selectedPhoto, setSelectedPhoto] = useState<AdminOrderPhoto | null>(null);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -316,6 +317,55 @@ export default function AdminOrderDetailScreen({accessToken, orderId, onBack}: P
               )}
             </View>
 
+            {/* Uploaded Photos (Customer & Driver) */}
+            <View style={styles.card}>
+              <Text style={styles.cardHeader}>Uploaded Photos (Customer & Driver)</Text>
+              {detail?.photos?.length ? (
+                <View style={styles.photoGrid}>
+                  {detail.photos.map(photo => {
+                    const badgeLabel =
+                      photo.uploaderRole === 'driver' && photo.stage === 'pickup'
+                        ? 'Driver · Pickup Proof'
+                        : photo.uploaderRole === 'driver' && photo.stage === 'delivery'
+                        ? 'Driver · Delivery Proof'
+                        : photo.stage === 'claim'
+                        ? 'Customer · Claim Evidence'
+                        : photo.uploaderRole === 'facility'
+                        ? 'Facility · Intake Photo'
+                        : 'Customer · Garment Photo';
+                    return (
+                      <TouchableOpacity
+                        key={photo.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Inspect ${badgeLabel}`}
+                        disabled={!photo.url}
+                        style={styles.photoCard}
+                        onPress={() => photo.url && setSelectedPhoto(photo)}>
+                        {photo.url ? (
+                          <Image source={{uri: photo.url}} style={styles.photoThumb} resizeMode="cover" />
+                        ) : (
+                          <View style={styles.photoExpiredBox}>
+                            <Text style={styles.mutedSmall}>{photo.expiredMessage || 'Photo unavailable'}</Text>
+                          </View>
+                        )}
+                        <View style={styles.photoMeta}>
+                          <Text style={styles.photoBadge}>{badgeLabel}</Text>
+                          {photo.caption ? (
+                            <Text style={styles.photoCaption} numberOfLines={2}>{photo.caption}</Text>
+                          ) : null}
+                          <Text style={styles.mutedSmall}>
+                            {new Date(photo.createdAt).toLocaleString('en-IN')}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ) : (
+                <Text style={styles.muted}>No photos uploaded by customer or driver yet.</Text>
+              )}
+            </View>
+
             {/* QR Handoff */}
             {order.order_qr_codes?.is_active ? (
               <View style={styles.qrCard}>
@@ -386,6 +436,30 @@ export default function AdminOrderDetailScreen({accessToken, orderId, onBack}: P
           </>
         ) : null}
       </ScrollView>
+
+      <Modal
+        visible={Boolean(selectedPhoto)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedPhoto(null)}>
+        <View style={styles.lightboxBackdrop}>
+          <View style={styles.lightboxCard}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Close photo preview"
+              style={styles.lightboxClose}
+              onPress={() => setSelectedPhoto(null)}>
+              <Text style={styles.lightboxCloseText}>Close ✕</Text>
+            </TouchableOpacity>
+            {selectedPhoto?.url ? (
+              <Image source={{uri: selectedPhoto.url}} style={styles.lightboxImage} resizeMode="contain" />
+            ) : null}
+            {selectedPhoto?.caption ? (
+              <Text style={styles.lightboxCaption}>{selectedPhoto.caption}</Text>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -443,4 +517,17 @@ const styles = StyleSheet.create({
   retryButtonText: {color: '#fff', fontWeight: '800', fontSize: 12},
   successCard: {backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0', borderRadius: 12, padding: 12},
   successText: {color: '#047857', fontWeight: '700', fontSize: 13},
+  photoGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 10},
+  photoCard: {width: '48%', borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 12, overflow: 'hidden', backgroundColor: '#FAF9F6'},
+  photoThumb: {width: '100%', height: 120, backgroundColor: '#E5E7EB'},
+  photoExpiredBox: {width: '100%', height: 120, backgroundColor: '#F3F4F6', alignItems: 'center', justifyContent: 'center', padding: 8},
+  photoMeta: {padding: 8, gap: 3},
+  photoBadge: {fontSize: 11, fontWeight: '800', color: '#151515'},
+  photoCaption: {fontSize: 11, color: '#374151'},
+  lightboxBackdrop: {flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center', padding: 16},
+  lightboxCard: {width: '100%', maxWidth: 520, backgroundColor: '#111', borderRadius: 16, padding: 12, gap: 10},
+  lightboxClose: {alignSelf: 'flex-end', paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#27272A', borderRadius: 8},
+  lightboxCloseText: {color: '#fff', fontWeight: '800', fontSize: 12},
+  lightboxImage: {width: '100%', height: 360, borderRadius: 10},
+  lightboxCaption: {color: '#E5E7EB', fontSize: 13, textAlign: 'center'},
 });

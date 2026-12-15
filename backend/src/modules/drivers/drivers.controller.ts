@@ -3,11 +3,17 @@ import {
   Controller,
   Post,
   Req,
+  UseGuards,
 } from '@nestjs/common';
 
+import { Roles } from '../../common/decorators/roles.decorator';
+import { RolesGuard } from '../../common/guards/roles.guard';
 import { DriversService } from './drivers.service';
+import { DriverLocationDto } from './dto/driver-location.dto';
 
 @Controller('drivers')
+@UseGuards(RolesGuard)
+@Roles('driver')
 export class DriversController {
   constructor(
     private readonly drivers: DriversService,
@@ -17,12 +23,7 @@ export class DriversController {
   location(
     @Req() req: any,
     @Body()
-    body: {
-      assignmentId: string;
-      latitude: number;
-      longitude: number;
-      accuracyM?: number;
-    },
+    body: DriverLocationDto,
   ) {
     return this.drivers.location(
       req.user.id,
@@ -31,5 +32,10 @@ export class DriversController {
       body.longitude,
       body.accuracyM,
     );
+  }
+
+  @Post('me/facility-dropoff')
+  bulkFacilityDropoff(@Req() req: any) {
+    return this.drivers.bulkFacilityDropoff(req.user.id);
   }
 }

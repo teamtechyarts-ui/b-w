@@ -366,8 +366,13 @@ export async function apiRequest<T>(
     retryAuthentication
   ) {
     try {
+      const latestStoredToken =
+        getStoredSession()?.accessToken;
       const refreshedAccessToken =
-        await refreshStoredSession();
+        latestStoredToken &&
+        latestStoredToken !== activeAccessToken
+          ? latestStoredToken
+          : await refreshStoredSession();
 
       response = await fetchWithTimeout(
         `${API_BASE_URL}${path}`,

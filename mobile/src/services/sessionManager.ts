@@ -312,9 +312,25 @@ export async function refreshStoredSession(): Promise<string> {
       if (
         !response.ok
       ) {
-        // Only clear session on confirmed auth rejections (401, 403, or 400 invalid grant).
-        // Transient 5xx server errors, gateways, or rate limits must NEVER invalidate stored session.
-        if (response.status === 401 || response.status === 403 || response.status === 400) {
+        let errorText = '';
+        try {
+          errorText = await response.text();
+        } catch {
+          errorText = '';
+        }
+        const lowerError = errorText.toLowerCase();
+        const isDefinitiveTokenRejection =
+          response.status === 401 ||
+          response.status === 403 ||
+          (response.status === 400 &&
+            (lowerError.includes('invalid_grant') ||
+              lowerError.includes('refresh_token_not_found') ||
+              lowerError.includes('invalid or expired refresh') ||
+              lowerError.includes('invalid refresh token')));
+
+        // Only clear session on confirmed auth/account revocations.
+        // Transient 5xx server errors, rate limits, or non-auth 400s must NEVER invalidate stored session.
+        if (isDefinitiveTokenRejection) {
           await clearSession();
           throw new Error(
             'Your session has expired. Please sign in again.',
@@ -357,6 +373,26 @@ export async function refreshStoredSession(): Promise<string> {
     );
 
   return refreshPromise;
+}
+
+export async function ensureFreshSession(): Promise<string | null> {
+  const session =
+    currentSession ??
+    (await loadSecureSession());
+
+  if (!session) {
+    return null;
+  }
+
+  if (!shouldRefreshSession(session)) {
+    return session.accessToken;
+  }
+
+  try {
+    return await refreshStoredSession();
+  } catch {
+    return currentSession?.accessToken ?? session.accessToken;
+  }
 }
 
 export async function hydrateSession(): Promise<

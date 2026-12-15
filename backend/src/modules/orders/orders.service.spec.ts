@@ -20,6 +20,7 @@ describe("OrdersService checkout rewards", () => {
   function fixture(minimumOrderAmount = 0, servicePrice = 200, addressOverride?: any, facilitiesOverride?: any) {
     const from = jest.fn((table: string) => {
       const results: Record<string, any> = {
+        profiles: { data: { id: "profile-1", phone: "+919876543210" }, error: null },
         customers: { data: { id: "customer-1" }, error: null },
         customer_addresses: {
           data: addressOverride !== undefined ? addressOverride : { id: "address-1", postal_code: "500068", address_line1: "123 Street", label: "Home" },
@@ -70,6 +71,8 @@ describe("OrdersService checkout rewards", () => {
         "is",
         "not",
         "in",
+        "neq",
+        "update",
       ])
         chain[method] = jest.fn(() => chain);
       chain.maybeSingle = jest.fn().mockResolvedValue(value);
@@ -781,6 +784,123 @@ describe("OrdersService customerIdCache and isolation", () => {
     const orders = await service.listMine("profile-user-b");
     expect(orders).toHaveLength(1);
     expect(capturedCustomerId).toBe("customer-owned-id");
+  });
+});
+
+describe("OrdersService contact phone enforcement", () => {
+  function makePhoneFixture(profilePhone: string | null, conflictingProfile: { id: string } | null = null) {
+    let updatedPhone: string | null = null;
+    const from = jest.fn((table: string) => {
+      if (table === "profiles") {
+        let isConflictCheck = false;
+        let isUpdate = false;
+        const chain: any = {
+          select: jest.fn(() => chain),
+          eq: jest.fn(() => chain),
+          neq: jest.fn(() => {
+            isConflictCheck = true;
+            return chain;
+          }),
+          update: jest.fn((patch: any) => {
+            isUpdate = true;
+            updatedPhone = patch.phone;
+            return {
+              eq: jest.fn().mockResolvedValue({ error: null }),
+            };
+          }),
+          maybeSingle: jest.fn(() => {
+            if (isConflictCheck) {
+              return Promise.resolve({ data: conflictingProfile, error: null });
+            }
+            return Promise.resolve({
+              data: { id: "profile-1", phone: profilePhone },
+              error: null,
+            });
+          }),
+        };
+        return chain;
+      }
+
+      const results: Record<string, any> = {
+        customers: { data: { id: "customer-1" }, error: null },
+        customer_addresses: {
+          data: { id: "address-1", postal_code: "500068", address_line1: "123 Street", label: "Home" },
+          error: null,
+        },
+        facilities: {
+          data: [{ id: "facility-1", name: "Central Hub", is_active: true }],
+          error: null,
+        },
+        facility_service_pincodes: {
+          data: [{ facility_id: "facility-1", pincode: "500068" }],
+          error: null,
+        },
+        services: { data: { id: "service-1", is_active: true }, error: null },
+        service_prices: { data: [{ price: 200 }], error: null },
+        checkout_pricing_policies: {
+          data: {
+            pickup_delivery_fee: 50,
+            free_delivery_threshold: 500,
+            gst_rate_percent: 5,
+            minimum_order_amount: 0,
+          },
+          error: null,
+        },
+        admin_growth_settings: {
+          data: { loyalty_points_per_rupee: 10, loyalty_minimum_redemption_rupees: 100 },
+          error: null,
+        },
+      };
+      const value = results[table];
+      const chain: any = {};
+      for (const method of ["select", "eq", "lte", "or", "order", "limit", "is", "not", "in"]) {
+        chain[method] = jest.fn(() => chain);
+      }
+      chain.maybeSingle = jest.fn().mockResolvedValue(value);
+      chain.single = jest.fn().mockResolvedValue(value);
+      chain.then = (resolve: any) => Promise.resolve(value).then(resolve);
+      return chain;
+    });
+
+    const rpc = jest.fn((proc: string) => {
+      if (proc === "check_location_serviceability") {
+        return Promise.resolve({ data: null, error: { message: "RPC not available" } });
+      }
+      return Promise.resolve({ data: "order-1", error: null });
+    });
+
+    const service = new OrdersService({ admin: { from, rpc } } as any);
+    jest.spyOn(service, "getById").mockResolvedValue({ id: "order-1" } as any);
+    const dto: any = {
+      pickupAddressId: "address-1",
+      deliveryAddressId: "address-1",
+      pickupScheduledAt: new Date(Date.now() + 86_400_000).toISOString(),
+      pickupSlotLabel: "10:00 AM - 12:00 PM",
+      paymentMethod: "cash_on_delivery",
+      termsAccepted: true,
+      items: [{ serviceId: "service-1", itemName: "Wash", quantity: 1 }],
+    };
+    return { service, dto, getUpdatedPhone: () => updatedPhone };
+  }
+
+  it("rejects order when profile has no phone and contactPhone is missing", async () => {
+    const f = makePhoneFixture(null);
+    await expect(f.service.create("profile-1", f.dto)).rejects.toThrow(
+      "Phone number is required for pickup and delivery coordination",
+    );
+  });
+
+  it("normalizes and saves contactPhone on profile when missing", async () => {
+    const f = makePhoneFixture(null);
+    f.dto.contactPhone = "9876543210";
+    await expect(f.service.create("profile-1", f.dto)).resolves.toMatchObject({ id: "order-1" });
+    expect(f.getUpdatedPhone()).toBe("+919876543210");
+  });
+
+  it("throws ConflictException when contactPhone belongs to another account", async () => {
+    const f = makePhoneFixture(null, { id: "other-profile" });
+    f.dto.contactPhone = "9876543210";
+    await expect(f.service.create("profile-1", f.dto)).rejects.toBeInstanceOf(ConflictException);
   });
 });
 

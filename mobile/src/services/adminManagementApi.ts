@@ -15,6 +15,17 @@ export type AdminOrderSummary = {
   payment_method: string;
 };
 
+export type AdminOrderPhoto = {
+  id: string;
+  url: string | null;
+  uploaderRole: 'customer' | 'driver' | 'facility';
+  stage: 'booking' | 'pickup' | 'facility' | 'delivery' | 'claim';
+  caption: string | null;
+  createdAt: string;
+  expired?: boolean;
+  expiredMessage?: string | null;
+};
+
 export type AdminOrderDetail = {
   order: AdminOrderSummary & {
     pickup_delivery_charge: number | string; taxable_amount: number | string;
@@ -33,6 +44,7 @@ export type AdminOrderDetail = {
   };
   payments: Array<{id: string; provider: string; amount: number | string; currency: string; status: string; paid_at: string | null; refund_requests: Array<{id: string; amount: number | string; reason: string; status: string; is_cancellation_refund: boolean; created_at: string}>}>;
   claims: Array<{id: string; claim_type: string; description: string; status: string; created_at: string; customer_claim_photos: Array<{id: string; storage_path: string}>}>;
+  photos?: AdminOrderPhoto[];
 };
 
 export function getAdminCustomers(token: string, search = '') {

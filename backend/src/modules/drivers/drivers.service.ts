@@ -3,9 +3,11 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 
 import { SupabaseService } from "../supabase/supabase.service";
+import { OrderConditionPhotosService } from "../orders/order-condition-photos.service";
 
 const ACTIVE_ASSIGNMENT_STATUSES = [
   "assigned",
@@ -67,7 +69,10 @@ type Assignment = {
 
 @Injectable()
 export class DriversService {
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    @Optional() private readonly conditionPhotos?: OrderConditionPhotosService,
+  ) {}
 
   private async requireActiveDriver(profileId: string) {
     const { data, error } = await this.supabase.admin
@@ -84,7 +89,7 @@ export class DriversService {
     const driver = await this.requireActiveDriver(profileId);
     const driverId = driver.id;
     const isAvailable = Boolean(driver.is_available);
-    const maxConcurrent = driver.max_concurrent_jobs ?? 3;
+    const maxConcurrent = driver.max_concurrent_jobs ?? 10;
     const { today, start, end } = todayWindow();
     const fields =
       "id,order_id,driver_id,assignment_type,status,assigned_at,accepted_at,completed_at";
@@ -391,6 +396,7 @@ export class DriversService {
           assignment.assignment_type === "pickup"
             ? order.pickup_address_id
             : order.delivery_address_id;
+        const address = addressId ? (addresses.get(addressId) ?? null) : null;
         return {
           id: assignment.id,
           orderId: order.id,
@@ -403,7 +409,8 @@ export class DriversService {
           completedAt: assignment.completed_at,
           pickupScheduledAt: order.pickup_scheduled_at,
           pickupSlotLabel: order.pickup_slot_label,
-          address: addressId ? (addresses.get(addressId) ?? null) : null,
+          pincode: address?.postal_code ?? null,
+          address,
           facility: order.facility_id
             ? (facilities.get(order.facility_id) ?? null)
             : null,
@@ -411,16 +418,51 @@ export class DriversService {
       })
       .filter((job): job is NonNullable<typeof job> => job !== null)
       .sort((a, b) => a.assignedAt.localeCompare(b.assignedAt) * -1);
+
     const activeJobs = jobs.filter(
       (job) => job.assignmentStatus !== "completed",
     );
+    const sortMultiStop = (a: (typeof activeJobs)[number], b: (typeof activeJobs)[number]) => {
+      const aTime = a.pickupScheduledAt || a.assignedAt;
+      const bTime = b.pickupScheduledAt || b.assignedAt;
+      if (aTime !== bTime) return aTime.localeCompare(bTime);
+      const aPin = a.pincode || "";
+      const bPin = b.pincode || "";
+      if (aPin !== bPin) return aPin.localeCompare(bPin);
+      return a.assignedAt.localeCompare(b.assignedAt);
+    };
+
+    const pickups = activeJobs
+      .filter((job) => job.type === "pickup")
+      .sort(sortMultiStop)
+      .map((job, idx) => ({ ...job, stopSequence: idx + 1 }));
+    const deliveries = activeJobs
+      .filter((job) => job.type === "delivery")
+      .sort(sortMultiStop)
+      .map((job, idx) => ({ ...job, stopSequence: idx + 1 }));
+
+    const pickedUpCount = pickups.filter((job) =>
+      ["picked_up", "in_transit_to_facility"].includes(job.orderStatus),
+    ).length;
+    const pendingPickupCount = pickups.filter((job) =>
+      [
+        "pickup_assigned",
+        "pickup_accepted",
+        "en_route_pickup",
+        "pickup_otp_pending",
+      ].includes(job.orderStatus),
+    ).length;
+
     return {
       date: today,
       summary: {
-        pickups: activeJobs.filter((job) => job.type === "pickup").length,
-        deliveries: activeJobs.filter((job) => job.type === "delivery").length,
+        pickups: pickups.length,
+        deliveries: deliveries.length,
         availablePickups: availablePickups.length,
         availableDeliveries: availableDeliveries.length,
+        pickedUpCount,
+        pendingPickupCount,
+        readyForBulkHandover: pendingPickupCount === 0 && pickedUpCount > 0,
         pending: jobs.filter((job) => job.assignmentStatus === "assigned")
           .length,
         inProgress: jobs.filter((job) =>
@@ -431,8 +473,224 @@ export class DriversService {
       },
       availablePickups,
       availableDeliveries,
-      pickups: activeJobs.filter((job) => job.type === "pickup"),
-      deliveries: activeJobs.filter((job) => job.type === "delivery"),
+      pickups,
+      deliveries,
+    };
+  }
+
+  async bulkFacilityDropoff(profileId: string) {
+    const driver = await this.requireActiveDriver(profileId);
+    const { data: activeAssignments, error: assignErr } = await this.supabase.admin
+      .from("driver_assignments")
+      .select("id,order_id,status")
+      .eq("driver_id", driver.id)
+      .eq("assignment_type", "pickup")
+      .in("status", ACTIVE_ASSIGNMENT_STATUSES);
+
+    if (assignErr) {
+      throw new BadRequestException("Unable to load active pickup assignments");
+    }
+
+    const pickupAssignments = activeAssignments ?? [];
+    if (pickupAssignments.length === 0) {
+      throw new ConflictException("No active pickup run found for facility handover");
+    }
+
+    const orderIds = [...new Set(pickupAssignments.map((a: any) => a.order_id))];
+    const { data: orders, error: ordersErr } = await this.supabase.admin
+      .from("orders")
+      .select("id,order_number,current_status,facility_id")
+      .in("id", orderIds);
+
+    if (ordersErr) {
+      throw new BadRequestException("Unable to load pickup orders");
+    }
+
+    const orderMap = new Map<string, any>((orders ?? []).map((o: any) => [o.id, o]));
+    const pendingPickups = pickupAssignments.filter((a: any) => {
+      const ord = orderMap.get(a.order_id);
+      return (
+        ord &&
+        [
+          "pickup_assigned",
+          "pickup_accepted",
+          "en_route_pickup",
+          "pickup_otp_pending",
+        ].includes(ord.current_status)
+      );
+    });
+
+    if (pendingPickups.length > 0) {
+      throw new ConflictException(
+        `Complete or mark all ${pendingPickups.length} pending pickup(s) before facility handover.`,
+      );
+    }
+
+    const readyAssignments = pickupAssignments.filter((a: any) => {
+      const ord = orderMap.get(a.order_id);
+      return (
+        ord &&
+        ["picked_up", "in_transit_to_facility"].includes(ord.current_status)
+      );
+    });
+
+    if (readyAssignments.length === 0) {
+      throw new ConflictException("No collected orders ready for facility handover.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const handedOverOrderIds: string[] = [];
+    const handedOverOrderNumbers: string[] = [];
+
+    // Resolve a fallback active facility if any order in the run has facility_id = null
+    let fallbackFacilityId: string | null =
+      readyAssignments
+        .map((a: any) => orderMap.get(a.order_id)?.facility_id)
+        .find((fid: any) => Boolean(fid)) ?? null;
+
+    if (!fallbackFacilityId) {
+      const { data: activeFacility } = await this.supabase.admin
+        .from("facilities")
+        .select("id")
+        .eq("is_active", true)
+        .order("name", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      fallbackFacilityId = activeFacility?.id ?? null;
+    }
+
+    for (const assignment of readyAssignments) {
+      const ord = orderMap.get(assignment.order_id);
+      if (!ord) continue;
+
+      const resolvedFacilityId = ord.facility_id || fallbackFacilityId;
+      if (!ord.facility_id && resolvedFacilityId) {
+        await this.supabase.admin
+          .from("orders")
+          .update({ facility_id: resolvedFacilityId, updated_at: nowIso })
+          .eq("id", ord.id);
+      }
+
+      let transitioned = false;
+      if (typeof this.supabase.admin.rpc === "function") {
+        if (ord.current_status === "picked_up") {
+          await this.supabase.admin.rpc("change_order_status", {
+            p_order_id: ord.id,
+            p_new_status: "in_transit_to_facility",
+            p_reason: "Driver departed for facility handover",
+          });
+        }
+        const { error: statusErr } = await this.supabase.admin.rpc("change_order_status", {
+          p_order_id: ord.id,
+          p_new_status: "received_at_facility",
+          p_reason: "Bulk facility handover completed by pickup driver",
+        });
+        if (!statusErr) {
+          transitioned = true;
+        }
+      }
+
+      if (!transitioned) {
+        await this.supabase.admin
+          .from("orders")
+          .update({
+            current_status: "received_at_facility",
+            ...(resolvedFacilityId ? { facility_id: resolvedFacilityId } : {}),
+            updated_at: nowIso,
+          })
+          .eq("id", ord.id);
+
+        await this.supabase.admin
+          .from("order_status_history")
+          .insert({
+            order_id: ord.id,
+            from_status: ord.current_status,
+            to_status: "received_at_facility",
+            changed_by: profileId,
+            reason: "Bulk facility handover completed by pickup driver",
+            created_at: nowIso,
+          })
+          .then(() => {}, () => {});
+      }
+
+      await this.supabase.admin
+        .from("driver_assignments")
+        .update({ status: "completed", completed_at: nowIso })
+        .eq("id", assignment.id);
+
+      // Record completed facility receipt so garment verification can proceed immediately
+      if (resolvedFacilityId) {
+        const { data: existingReceipt } = await this.supabase.admin
+          .from("facility_order_operations")
+          .select("id")
+          .eq("order_id", ord.id)
+          .eq("operation_type", "facility_workflow")
+          .eq("current_status", "received")
+          .maybeSingle();
+
+        if (!existingReceipt) {
+          await this.supabase.admin
+            .from("facility_order_operations")
+            .insert({
+              order_id: ord.id,
+              facility_id: resolvedFacilityId,
+              current_status: "received",
+              operation_type: "facility_workflow",
+              performed_by: profileId,
+              received_at: nowIso,
+              started_at: nowIso,
+              completed_at: nowIso,
+            })
+            .then(() => {}, () => {});
+        }
+      }
+
+      await this.supabase.admin
+        .from("driver_navigation_events")
+        .insert({
+          assignment_id: assignment.id,
+          order_id: ord.id,
+          driver_id: driver.id,
+          event_type: "facility_dispatch",
+          created_at: nowIso,
+        })
+        .then(() => {}, () => {});
+
+      handedOverOrderIds.push(ord.id);
+      handedOverOrderNumbers.push(ord.order_number);
+
+      if (typeof (this.supabase as any)?.broadcastEvent === "function") {
+        const payload = {
+          eventType: "ORDER_STATUS_CHANGED",
+          entityId: ord.id,
+          orderId: ord.id,
+          orderNumber: ord.order_number,
+          status: "received_at_facility",
+          facilityId: resolvedFacilityId,
+          driverId: driver.id,
+          timestamp: nowIso,
+        };
+        await Promise.allSettled([
+          (this.supabase as any).broadcastEvent("orders:all", "ORDER_STATUS_CHANGED", payload),
+          (this.supabase as any).broadcastEvent(`order:${ord.id}`, "ORDER_STATUS_CHANGED", payload),
+          (this.supabase as any).broadcastEvent("facility:all", "FACILITY_HANDOVER", payload),
+          (this.supabase as any).broadcastEvent("facility:all", "ORDER_STATUS_CHANGED", payload),
+          resolvedFacilityId
+            ? (this.supabase as any).broadcastEvent(`facility:${resolvedFacilityId}`, "FACILITY_HANDOVER", payload)
+            : Promise.resolve(),
+          resolvedFacilityId
+            ? (this.supabase as any).broadcastEvent(`facility:${resolvedFacilityId}`, "ORDER_STATUS_CHANGED", payload)
+            : Promise.resolve(),
+        ]);
+      }
+    }
+
+    return {
+      success: true,
+      handedOverCount: handedOverOrderIds.length,
+      orderIds: handedOverOrderIds,
+      orderNumbers: handedOverOrderNumbers,
+      status: "received_at_facility",
     };
   }
 
@@ -664,7 +922,7 @@ export class DriversService {
   async assignment(profileId: string, assignmentId: string) {
     const driver = await this.requireActiveDriver(profileId);
     const driverId = driver.id;
-    const { data: assignment, error } = await this.supabase.admin
+    let { data: assignment, error } = await this.supabase.admin
       .from("driver_assignments")
       .select(
         "id,order_id,driver_id,assignment_type,status,assigned_at,accepted_at,completed_at",
@@ -672,8 +930,42 @@ export class DriversService {
       .eq("id", assignmentId)
       .eq("driver_id", driverId)
       .maybeSingle();
-    if (error || !assignment || assignment.driver_id !== driverId)
+
+    if (error) {
+      console.error("[DRIVER_ASSIGNMENT_LOOKUP_ERROR]", {
+        assignmentId,
+        driverId,
+        code: error.code,
+        message: error.message,
+      });
+    }
+
+    if (!assignment) {
+      const byOrder = await this.supabase.admin
+        .from("driver_assignments")
+        .select(
+          "id,order_id,driver_id,assignment_type,status,assigned_at,accepted_at,completed_at",
+        )
+        .eq("order_id", assignmentId)
+        .eq("driver_id", driverId)
+        .order("assigned_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (byOrder.error) {
+        console.error("[DRIVER_ASSIGNMENT_BY_ORDER_ERROR]", {
+          orderId: assignmentId,
+          driverId,
+          code: byOrder.error.code,
+          message: byOrder.error.message,
+        });
+      }
+      assignment = byOrder.data;
+    }
+
+    if (!assignment || assignment.driver_id !== driverId) {
       throw new NotFoundException("Assignment not found");
+    }
+
     if (
       ["rejected", "reassignment_required", "cancelled", "expired"].includes(
         assignment.status,
@@ -718,8 +1010,16 @@ export class DriversService {
             .eq("order_id", order.id)
         : Promise.resolve({ data: [], error: null }),
     ]);
-    if (addressResult.error || facilityResult.error || itemsResult.error)
+    if (addressResult.error || facilityResult.error || itemsResult.error) {
+      console.error("[DRIVER_JOB_DETAIL_LOAD_ERROR]", {
+        assignmentId: assignment.id,
+        orderId: order.id,
+        addressError: addressResult.error?.message ?? null,
+        facilityError: facilityResult.error?.message ?? null,
+        itemsError: itemsResult.error?.message ?? null,
+      });
       throw new BadRequestException("Unable to load job details");
+    }
 
     let facilityHandedOver = false;
     let facilityCollected = false;
@@ -807,6 +1107,10 @@ export class DriversService {
         throw new BadRequestException("Unable to load job contact");
       customer = { name: profile.full_name, phone: profile.phone };
     }
+    const conditionPhotos = this.conditionPhotos
+      ? await this.conditionPhotos.listForOrder(order.id)
+      : [];
+
     return {
       id: assignment.id,
       orderId: order.id,
@@ -820,9 +1124,10 @@ export class DriversService {
       pickupScheduledAt: order.pickup_scheduled_at,
       pickupSlotLabel: order.pickup_slot_label,
       address: addressResult.data,
-      facility: facilityResult.data,
+      facility: facilityResult.data ?? null,
       customer,
       items: itemsResult.data ?? [],
+      conditionPhotos,
       facilityHandedOver,
       facilityCollected,
       facilityHandedOverAt,

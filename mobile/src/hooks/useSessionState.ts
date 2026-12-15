@@ -3,6 +3,10 @@ import {
   useEffect,
   useState,
 } from 'react';
+import {
+  AppState,
+  Platform,
+} from 'react-native';
 
 import type {
   AuthSessionResponse,
@@ -12,6 +16,7 @@ import type {
 
 import {
   clearSession,
+  ensureFreshSession,
   hydrateSession,
   persistSession,
   subscribeToSession,
@@ -150,6 +155,36 @@ export function useSessionState() {
     },
     [],
   );
+
+  useEffect(() => {
+    if (status !== 'authenticated' || !session) {
+      return;
+    }
+
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    if (typeof session.expiresAt === 'number') {
+      const delayMs = Math.max(0, session.expiresAt - 60_000 - Date.now());
+      if (delayMs <= 2_147_483_647) {
+        timeoutId = setTimeout(() => {
+          ensureFreshSession().catch(() => {});
+        }, delayMs);
+      }
+    }
+
+    let appStateSub: {remove: () => void} | null = null;
+    if (Platform.OS !== 'web' && typeof AppState?.addEventListener === 'function') {
+      appStateSub = AppState.addEventListener('change', nextState => {
+        if (nextState === 'active') {
+          ensureFreshSession().catch(() => {});
+        }
+      });
+    }
+
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      appStateSub?.remove();
+    };
+  }, [status, session]);
 
   const saveSession =
     useCallback(

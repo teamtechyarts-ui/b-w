@@ -539,7 +539,7 @@ export class DeliveryService {
         .eq('to_status', 'delivered')
         .eq('reason', deliveryReason);
 
-      const claimReason = `Seven-day delivery claim period started (assignment ${assignment.id})`;
+      const claimReason = `24-hour delivery claim period started (assignment ${assignment.id})`;
       const { error: statusErr2 } = await this.db().rpc('change_order_status', {
         p_order_id: orderId,
         p_new_status: 'claim_period_active',
@@ -572,7 +572,8 @@ export class DeliveryService {
         delivered: true,
         orderStatus: 'claim_period_active',
         assignmentStatus: 'completed',
-        claimPeriodDays: 7,
+        claimPeriodHours: 24,
+        claimPeriodDays: 1,
         claimDeadlineAt: orderData?.claim_deadline_at ?? null,
       };
       error = null;

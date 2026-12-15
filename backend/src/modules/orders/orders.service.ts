@@ -4,15 +4,18 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
 
 import { SupabaseService } from "../supabase/supabase.service";
 import { GrowthService } from "../growth/growth.service";
 import { PackagesService } from "../packages/packages.service";
+import { OrderConditionPhotosService } from "./order-condition-photos.service";
 import { CreateOrderDto } from "./dto/create-order.dto";
 import { calculateOrderPricing } from "./order-pricing";
 import { CUSTOMER_TERMS_VERSION } from "./order-terms";
+import { normalizeIndianPhone } from "../../common/utils/phone.util";
 
 export interface ServiceabilityResult {
   serviceable: boolean;
@@ -49,6 +52,7 @@ export class OrdersService {
     private readonly supabase: SupabaseService,
     private readonly growth?: GrowthService,
     private readonly packages?: PackagesService,
+    @Optional() private readonly conditionPhotos?: OrderConditionPhotosService,
   ) {}
 
   private db() {
@@ -217,6 +221,59 @@ export class OrdersService {
     dto: CreateOrderDto,
     requestHash: string | null,
   ) {
+    /*
+     * Ensure customer has a valid phone number on their profile for pickup/delivery coordination.
+     */
+    const { data: profileRow, error: profileError } = await this.db()
+      .from("profiles")
+      .select("id, phone")
+      .eq("id", profileId)
+      .maybeSingle();
+
+    if (profileError) {
+      throw new BadRequestException("Unable to verify customer contact number");
+    }
+
+    if (profileRow && !profileRow.phone?.trim()) {
+      if (!dto.contactPhone?.trim()) {
+        throw new BadRequestException(
+          "Phone number is required for pickup and delivery coordination",
+        );
+      }
+
+      const normalizedPhone = normalizeIndianPhone(dto.contactPhone);
+      const { data: conflictingProfile } = await this.db()
+        .from("profiles")
+        .select("id")
+        .eq("phone", normalizedPhone)
+        .neq("id", profileId)
+        .maybeSingle();
+
+      if (conflictingProfile) {
+        throw new ConflictException(
+          "This mobile number is already linked to another Bright & White account.",
+        );
+      }
+
+      const { error: phoneUpdateError } = await this.db()
+        .from("profiles")
+        .update({ phone: normalizedPhone })
+        .eq("id", profileId);
+
+      if (phoneUpdateError) {
+        if (
+          phoneUpdateError.code === "23505" ||
+          phoneUpdateError.message?.toLowerCase().includes("duplicate") ||
+          phoneUpdateError.message?.toLowerCase().includes("unique")
+        ) {
+          throw new ConflictException(
+            "This mobile number is already linked to another Bright & White account.",
+          );
+        }
+        throw new BadRequestException(phoneUpdateError.message);
+      }
+    }
+
     /*
      * Validate pickup date/time.
      * The customer cannot schedule a pickup in the past.
@@ -499,6 +556,14 @@ export class OrdersService {
         throw new BadRequestException(error?.message ?? "Unable to create order");
       }
       orderId = createdOrderId;
+    }
+
+    if (dto.conditionPhotos?.length && this.conditionPhotos) {
+      await this.conditionPhotos.attachCheckoutPhotos(
+        orderId,
+        profileId,
+        dto.conditionPhotos,
+      );
     }
 
     const orderResult = await this.getById(profileId, orderId);
@@ -819,7 +884,16 @@ export class OrdersService {
       throw new ForbiddenException("Not authorized to view this order");
     }
 
-    return order;
+    if (!this.conditionPhotos) {
+      return order;
+    }
+
+    const conditionPhotos = await this.conditionPhotos.listForOrder(id);
+
+    return {
+      ...order,
+      condition_photos: conditionPhotos,
+    };
   }
 
   async listMine(profileId: string, limit?: number, offset?: number) {

@@ -66,8 +66,125 @@ export class ClaimsService {
     return customerId;
   }
 
+  private isMissingOnConflictConstraint(error: { code?: string; message?: string } | null | undefined): boolean {
+    if (!error) return false;
+    return (
+      error.code === '42P10' ||
+      String(error.message ?? '')
+        .toLowerCase()
+        .includes('no unique or exclusion constraint matching the on conflict specification')
+    );
+  }
+
+  private async createClaimFallback(
+    profileId: string,
+    orderId: string,
+    dto: CreateCustomerClaimDto,
+  ) {
+    const customerId = await this.customerId(profileId);
+    const { data: order, error: orderError } = await this.db()
+      .from('orders')
+      .select('id,customer_id,current_status,claim_deadline_at')
+      .eq('id', orderId)
+      .eq('customer_id', customerId)
+      .maybeSingle();
+
+    if (orderError || !order) {
+      throw new NotFoundException('Order not found');
+    }
+
+    if (
+      !['delivered', 'claim_period_active', 'completed'].includes(
+        order.current_status,
+      )
+    ) {
+      throw new ConflictException(
+        `Claims are only available after delivery (order is ${order.current_status})`,
+      );
+    }
+
+    if (
+      order.claim_deadline_at &&
+      new Date(order.claim_deadline_at).getTime() <= Date.now()
+    ) {
+      throw new ConflictException(
+        'The 24-hour claim window for this order has expired.',
+      );
+    }
+
+    const cleanDescription = dto.description.trim();
+    const { data: existingClaim } = await this.db()
+      .from('customer_order_claims')
+      .select('*')
+      .eq('customer_id', customerId)
+      .eq('client_request_id', dto.clientRequestId)
+      .maybeSingle();
+
+    if (existingClaim) {
+      return { ...existingClaim, duplicate: true };
+    }
+
+    const { data: inserted, error: insertError } = await this.db()
+      .from('customer_order_claims')
+      .insert({
+        order_id: orderId,
+        customer_id: customerId,
+        order_item_id: dto.orderItemId ?? null,
+        submitted_by: profileId,
+        client_request_id: dto.clientRequestId,
+        claim_type: dto.claimType,
+        description: cleanDescription,
+      })
+      .select('*')
+      .single();
+
+    if (insertError || !inserted) {
+      this.throwDatabaseError(insertError ?? {}, 'Unable to submit claim');
+    }
+
+    return { ...inserted, duplicate: false };
+  }
+
+  private normalizePayoutPreference(dto: CreateCustomerClaimDto): {
+    payoutMethod: 'upi' | 'bank_transfer' | null;
+    payoutDetails: Record<string, string> | null;
+  } {
+    if (!dto.payoutMethod) {
+      return { payoutMethod: null, payoutDetails: null };
+    }
+    const details = dto.payoutDetails ?? {};
+    if (dto.payoutMethod === 'upi') {
+      const upiId = String(details.upiId ?? '').trim();
+      if (!/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/.test(upiId)) {
+        throw new BadRequestException('Enter a valid UPI ID (e.g. yourname@upi)');
+      }
+      return { payoutMethod: 'upi', payoutDetails: { upiId } };
+    }
+    const accountHolder = String(details.accountHolder ?? '').trim();
+    const ifsc = String(details.ifsc ?? '').trim().toUpperCase();
+    const rawAcc = String(details.accountNumber ?? details.accountLast4 ?? '').replace(/\D/g, '');
+    if (accountHolder.length < 2) {
+      throw new BadRequestException('Enter account holder name for bank transfer');
+    }
+    if (rawAcc.length < 4) {
+      throw new BadRequestException('Enter a valid bank account number (at least 4 digits)');
+    }
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+      throw new BadRequestException('Enter a valid 11-character IFSC code (e.g. HDFC0001234)');
+    }
+    return {
+      payoutMethod: 'bank_transfer',
+      payoutDetails: {
+        accountHolder,
+        accountLast4: rawAcc.slice(-4),
+        ifsc,
+      },
+    };
+  }
+
   async create(profileId: string, orderId: string, dto: CreateCustomerClaimDto) {
-    const { data, error } = await this.db().rpc(
+    const payout = this.normalizePayoutPreference(dto);
+    let { data, error } = await this.db().rpc(
       'create_customer_order_claim_atomic',
       {
         p_order_id: orderId,
@@ -79,8 +196,27 @@ export class ClaimsService {
       },
     );
 
+    if (this.isMissingOnConflictConstraint(error)) {
+      data = await this.createClaimFallback(profileId, orderId, dto);
+      error = null;
+    }
+
     if (error || !data) {
       this.throwDatabaseError(error ?? {}, 'Unable to submit claim');
+    }
+
+    if (payout.payoutMethod && (data as any)?.id) {
+      try {
+        await this.db()
+          .from('customer_order_claims')
+          .update({
+            payout_method: payout.payoutMethod,
+            payout_details: payout.payoutDetails,
+          })
+          .eq('id', (data as any).id);
+        (data as any).payout_method = payout.payoutMethod;
+        (data as any).payout_details = payout.payoutDetails;
+      } catch {}
     }
 
     try {
@@ -234,7 +370,7 @@ export class ClaimsService {
   }
 
   async attachPhoto(profileId: string, claimId: string, photoPath: string) {
-    const { data, error } = await this.db().rpc(
+    let { data, error } = await this.db().rpc(
       'attach_customer_claim_photo_atomic',
       {
         p_claim_id: claimId,
@@ -242,6 +378,41 @@ export class ClaimsService {
         p_storage_path: photoPath,
       },
     );
+
+    if (this.isMissingOnConflictConstraint(error)) {
+      const claim = await this.getOne(profileId, claimId);
+      if (!['submitted', 'under_review'].includes(claim.status)) {
+        throw new ConflictException(
+          `Photos cannot be added while claim is ${claim.status}`,
+        );
+      }
+
+      const { data: existingPhoto } = await this.db()
+        .from('customer_claim_photos')
+        .select('*')
+        .eq('storage_path', photoPath)
+        .maybeSingle();
+
+      if (existingPhoto) {
+        return existingPhoto;
+      }
+
+      const { data: insertedPhoto, error: insertPhotoErr } = await this.db()
+        .from('customer_claim_photos')
+        .insert({
+          claim_id: claimId,
+          storage_path: photoPath,
+          uploaded_by: profileId,
+        })
+        .select('*')
+        .single();
+
+      if (insertPhotoErr || !insertedPhoto) {
+        this.throwDatabaseError(insertPhotoErr ?? {}, 'Unable to attach claim photograph');
+      }
+      data = insertedPhoto;
+      error = null;
+    }
 
     if (error || !data) {
       this.throwDatabaseError(error ?? {}, 'Unable to attach claim photograph');

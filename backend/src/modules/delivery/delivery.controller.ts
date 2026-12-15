@@ -5,17 +5,26 @@ import {
   ParseUUIDPipe,
   Post,
   Req,
+  UseGuards,
 } from '@nestjs/common';
 
+import { Roles } from '../../common/decorators/roles.decorator';
+import { RolesGuard } from '../../common/guards/roles.guard';
 import { DeliveryService } from './delivery.service';
+import {
+  CompleteDeliveryDto,
+  DeliveryProofUploadDto,
+} from './dto/delivery.dto';
 
 @Controller()
+@UseGuards(RolesGuard)
 export class DeliveryController {
   constructor(
     private readonly delivery: DeliveryService,
   ) {}
 
   @Post('orders/:orderId/assign-delivery')
+  @Roles('admin', 'manager')
   assign(
     @Req() req: any,
     @Param('orderId', ParseUUIDPipe)
@@ -30,14 +39,13 @@ export class DeliveryController {
   @Post(
     'orders/:orderId/delivery-proof/upload-url',
   )
+  @Roles('driver')
   upload(
     @Req() req: any,
     @Param('orderId', ParseUUIDPipe)
     orderId: string,
     @Body()
-    body: {
-      fileName: string;
-    },
+    body: DeliveryProofUploadDto,
   ) {
     return this.delivery.createUploadPath(
       req.user.id,
@@ -49,17 +57,13 @@ export class DeliveryController {
   @Post(
     'orders/:orderId/complete-delivery',
   )
+  @Roles('driver')
   complete(
     @Req() req: any,
     @Param('orderId', ParseUUIDPipe)
     orderId: string,
     @Body()
-    body: {
-      otp: string;
-      photoPath?: string;
-      latitude?: number;
-      longitude?: number;
-    },
+    body: CompleteDeliveryDto,
   ) {
     return this.delivery.complete(
       req.user.id,

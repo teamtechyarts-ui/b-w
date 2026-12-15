@@ -4,6 +4,7 @@ import {
   Animated,
   AppState,
   BackHandler,
+  Image,
   Keyboard,
   KeyboardAvoidingView,
   Linking,
@@ -45,6 +46,15 @@ import {
   verifyDriverPickupOtp,
 } from '../services/driverAssignmentsApi';
 import { completeDriverDelivery } from '../services/driverDeliveryApi';
+import { deviceReachableUploadUrl } from '../services/claimsApi';
+import {
+  chooseConditionPhotos,
+  EXPIRED_PHOTO_NOTICE,
+  MAX_CONDITION_PHOTOS,
+  uploadConditionPhotosBatch,
+  uploadDriverPickupConditionPhoto,
+  type PendingConditionPhoto,
+} from '../services/conditionPhotosApi';
 import QrGraphic from '../components/QrGraphic';
 import type { LocationCoordinates } from '../types/location';
 import { useOrderRealtime } from '../hooks/useRealtime';
@@ -114,6 +124,14 @@ export default function DriverJobDetailScreen({
   const [arriveError, setArriveError] = useState('');
   const [facilityHandoverError, setFacilityHandoverError] = useState('');
   const [handoverError, setHandoverError] = useState('');
+  const [pickupPhotos, setPickupPhotos] = useState<PendingConditionPhoto[]>([]);
+  const [pickupPhotoError, setPickupPhotoError] = useState('');
+  const [pickupPhotoNotice, setPickupPhotoNotice] = useState('');
+  const [uploadingPickupPhotos, setUploadingPickupPhotos] = useState(false);
+  const [pickupPhotoProgress, setPickupPhotoProgress] = useState<{
+    completed: number;
+    total: number;
+  } | null>(null);
   const [pickupOtpError, setPickupOtpError] = useState('');
   const [pickupActionError, setPickupActionError] = useState('');
   const [deliveryOtpError, setDeliveryOtpError] = useState('');
@@ -290,6 +308,7 @@ export default function DriverJobDetailScreen({
 
   // Handle hardware back navigation predictably
   useEffect(() => {
+    if (Platform.OS === 'web') return;
     const onBackPress = () => {
       onBack();
       return true;
@@ -537,16 +556,104 @@ export default function DriverJobDetailScreen({
     }
   };
 
+  const runPickupPhotoBatchUpload = async (batch: PendingConditionPhoto[]) => {
+    if (!job?.orderId || batch.length === 0) return;
+    setUploadingPickupPhotos(true);
+    setPickupPhotoProgress({ completed: 0, total: batch.length });
+    try {
+      await uploadConditionPhotosBatch(
+        batch,
+        photo => uploadDriverPickupConditionPhoto(accessToken, job.orderId, photo),
+        {
+          onPhotoUpdate: (photoId, patch) => {
+            setPickupPhotos(prev =>
+              prev.map(p => (p.id === photoId ? { ...p, ...patch } : p)),
+            );
+          },
+          onProgress: setPickupPhotoProgress,
+        },
+      );
+    } finally {
+      setUploadingPickupPhotos(false);
+      setPickupPhotoProgress(null);
+    }
+  };
+
+  const handleAddPickupPhoto = async (source: 'camera' | 'library') => {
+    setPickupPhotoError('');
+    setPickupPhotoNotice('');
+    const remaining = MAX_CONDITION_PHOTOS - pickupPhotos.length;
+    if (remaining <= 0) {
+      setPickupPhotoError(`At most ${MAX_CONDITION_PHOTOS} pickup photos are allowed.`);
+      return;
+    }
+    try {
+      const existingFingerprints = new Set(
+        pickupPhotos
+          .map(p => p.fingerprint)
+          .filter((fp): fp is string => Boolean(fp)),
+      );
+      const result = await chooseConditionPhotos(
+        source,
+        remaining,
+        existingFingerprints,
+      );
+      if (result.notice) {
+        setPickupPhotoNotice(result.notice);
+      }
+      if (result.errors.length > 0) {
+        setPickupPhotoError(result.errors[0]);
+      }
+      if (result.photos.length > 0) {
+        const queued = result.photos.slice(0, remaining);
+        setPickupPhotos(prev =>
+          [...prev, ...queued].slice(0, MAX_CONDITION_PHOTOS),
+        );
+        await runPickupPhotoBatchUpload(queued);
+      }
+    } catch (cause) {
+      setPickupPhotoError(
+        cause instanceof Error ? cause.message : 'Unable to select pickup photo.',
+      );
+    }
+  };
+
+  const handleRetryPickupPhoto = async (photoId: string) => {
+    const target = pickupPhotos.find(p => p.id === photoId);
+    if (!target) return;
+    setPickupPhotoError('');
+    await runPickupPhotoBatchUpload([target]);
+  };
+
+  const handleRemovePickupPhoto = (photoId: string) => {
+    setPickupPhotoError('');
+    setPickupPhotoNotice('');
+    setPickupPhotos(prev => prev.filter(p => p.id !== photoId));
+  };
+
   const completePickup = async () => {
     Keyboard.dismiss();
-    if (actionLock.current) return;
+    if (actionLock.current || uploadingPickupPhotos) return;
     setHandoverError('');
+    setPickupPhotoError('');
     setPickupOtpError('');
     setPickupActionError('');
     setError('');
 
     if (!handoverChecked) {
       setHandoverError('Review and confirm the garments handed over.');
+      return;
+    }
+    if (pickupPhotos.length === 0) {
+      setPickupPhotoError(
+        'Capture at least 1 photo of the collected garments before verifying pickup.',
+      );
+      return;
+    }
+    if (pickupPhotos.some(p => p.uploadStatus === 'failed')) {
+      setPickupPhotoError(
+        'One or more pickup photos failed to upload. Please retry or remove them.',
+      );
       return;
     }
     const cleanOtp = pickupOtp.trim();
@@ -561,16 +668,23 @@ export default function DriverJobDetailScreen({
     setBusy(true);
     setMessage('');
     try {
+      const uploadedPhotoPaths = await Promise.all(
+        pickupPhotos.map(photo =>
+          uploadDriverPickupConditionPhoto(accessToken, job!.orderId, photo),
+        ),
+      );
       const result = await verifyDriverPickupOtp(
         accessToken,
         job!.orderId,
         cleanOtp,
+        uploadedPhotoPaths,
       );
       if (!result.verified || result.orderStatus !== 'picked_up')
         throw new Error(
           'Pickup was not confirmed. Refresh the job before retrying.',
         );
       setPickupOtp('');
+      setPickupPhotos([]);
       setHandoverChecked(false);
       setJob(prev => (prev ? {...prev, orderStatus: 'picked_up'} : prev));
       setMessage('Pickup OTP Verified Successfully. The customer can see the updated order.');
@@ -764,10 +878,13 @@ export default function DriverJobDetailScreen({
       setError(mapReadableError(rawMsg));
       if (rawMsg.includes('Driver location is required')) {
         setLocationStatus('required');
+      } else {
+        setLocationStatus('ready');
       }
     } finally {
       actionLock.current = false;
       setBusy(false);
+      setLocationStatus(prev => (prev === 'starting_transit' ? 'ready' : prev));
     }
   };
 
@@ -875,12 +992,15 @@ export default function DriverJobDetailScreen({
   ) => {
     const lat = Number(job?.facility?.latitude),
       lon = Number(job?.facility?.longitude);
-    if (
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lon) ||
-      job?.facility?.latitude == null ||
-      job?.facility?.longitude == null
-    ) {
+    const hasCoords =
+      Number.isFinite(lat) &&
+      Number.isFinite(lon) &&
+      job?.facility?.latitude != null &&
+      job?.facility?.longitude != null;
+    const addressDestination = [job?.facility?.name, job?.facility?.address]
+      .filter(Boolean)
+      .join(', ');
+    if (!hasCoords && !addressDestination) {
       setError(
         'Assigned facility coordinates are unavailable. Contact dispatch.',
       );
@@ -898,13 +1018,14 @@ export default function DriverJobDetailScreen({
         driverLatitude: activeCoords.latitude,
         driverLongitude: activeCoords.longitude,
         accuracyMeters: activeCoords.accuracy,
-        destinationLatitude: lat,
-        destinationLongitude: lon,
+        destinationLatitude: hasCoords ? lat : null,
+        destinationLongitude: hasCoords ? lon : null,
+        destinationAddress: addressDestination || null,
       });
     }
 
     const origin = `${activeCoords.latitude},${activeCoords.longitude}`;
-    const destination = `${lat},${lon}`;
+    const destination = hasCoords ? `${lat},${lon}` : addressDestination;
     const universalUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
       origin,
     )}&destination=${encodeURIComponent(destination)}`;
@@ -1440,6 +1561,44 @@ export default function DriverJobDetailScreen({
 
             {/* 9. GARMENT HANDOVER / COLLECT ITEMS (PICKUP DRIVER AT CUSTOMER LOCATION) */}
             {job.type === 'pickup' &&
+            (job.conditionPhotos?.filter(p => p.uploader_role === 'customer')
+              .length ?? 0) > 0 ? (
+              <View style={styles.handoverCard}>
+                <Text style={styles.handoverHeading}>
+                  CUSTOMER GARMENT PHOTOS
+                </Text>
+                <Text style={styles.bodyTextMuted}>
+                  Review issues or special care notes flagged by the customer before pickup.
+                </Text>
+                {job.conditionPhotos
+                  ?.filter(p => p.uploader_role === 'customer')
+                  .map(photo => (
+                    <View key={photo.id} style={styles.conditionPhotoRow}>
+                      {photo.expired || !photo.signedUrl ? (
+                        <View style={styles.expiredPhotoBox}>
+                          <Text style={styles.expiredPhotoText}>
+                            {photo.expiredMessage || EXPIRED_PHOTO_NOTICE}
+                          </Text>
+                        </View>
+                      ) : (
+                        <Image
+                          source={{
+                            uri: deviceReachableUploadUrl(photo.signedUrl),
+                          }}
+                          style={styles.conditionPhotoThumb}
+                        />
+                      )}
+                      {photo.caption ? (
+                        <Text style={styles.conditionPhotoCaption}>
+                          {photo.caption}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ))}
+              </View>
+            ) : null}
+
+            {job.type === 'pickup' &&
             job.assignmentStatus === 'arrived' &&
             job.orderStatus === 'pickup_otp_pending' ? (
               <View style={styles.handoverCard}>
@@ -1505,6 +1664,90 @@ export default function DriverJobDetailScreen({
                 </TouchableOpacity>
                 <FieldError error={handoverError} />
 
+                {/* Mandatory Pickup Condition Photos */}
+                <View style={styles.pickupPhotoSection}>
+                  <Text style={styles.otpInputLabel}>
+                    Pickup Condition Photos (Required · {pickupPhotos.length}/{MAX_CONDITION_PHOTOS})
+                  </Text>
+                  <Text style={styles.bodyTextMuted}>
+                    Capture 1–5 photos showing the initial condition of the clothes collected.
+                  </Text>
+                  {pickupPhotos.length < MAX_CONDITION_PHOTOS ? (
+                    <View style={styles.pickupPhotoBtnRow}>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel="Take pickup condition photo"
+                        disabled={busy || uploadingPickupPhotos}
+                        style={[
+                          styles.pickupPhotoBtn,
+                          (busy || uploadingPickupPhotos) && styles.btnDisabled,
+                        ]}
+                        onPress={() => handleAddPickupPhoto('camera')}>
+                        <Text style={styles.pickupPhotoBtnText}>Take Photo</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel="Choose pickup condition photo from gallery"
+                        disabled={busy || uploadingPickupPhotos}
+                        style={[
+                          styles.pickupPhotoBtn,
+                          (busy || uploadingPickupPhotos) && styles.btnDisabled,
+                        ]}
+                        onPress={() => handleAddPickupPhoto('library')}>
+                        <Text style={styles.pickupPhotoBtnText}>Choose Photo</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <Text style={styles.bodyTextMuted}>
+                      Maximum {MAX_CONDITION_PHOTOS} photos attached.
+                    </Text>
+                  )}
+
+                  {uploadingPickupPhotos && pickupPhotoProgress ? (
+                    <Text style={styles.pickupProgressText}>
+                      Uploading {Math.min(pickupPhotoProgress.completed + 1, pickupPhotoProgress.total)} of {pickupPhotoProgress.total} photos...
+                    </Text>
+                  ) : null}
+
+                  {pickupPhotoNotice ? (
+                    <Text style={styles.pickupNoticeText}>{pickupPhotoNotice}</Text>
+                  ) : null}
+
+                  {pickupPhotos.length > 0 ? (
+                    <View style={styles.pickupThumbGrid}>
+                      {pickupPhotos.map((photo, index) => (
+                        <View key={photo.id} style={styles.pickupThumbCard}>
+                          <Image
+                            source={{ uri: photo.uri }}
+                            style={styles.pickupThumbImg}
+                          />
+                          {photo.uploadStatus === 'uploading' ? (
+                            <Text style={styles.pickupThumbStatusText}>Uploading...</Text>
+                          ) : photo.uploadStatus === 'uploaded' ? (
+                            <Text style={styles.pickupThumbDoneText}>Uploaded</Text>
+                          ) : photo.uploadStatus === 'failed' ? (
+                            <TouchableOpacity
+                              accessibilityRole="button"
+                              accessibilityLabel={`Retry pickup photo ${index + 1}`}
+                              disabled={busy || uploadingPickupPhotos}
+                              onPress={() => handleRetryPickupPhoto(photo.id)}>
+                              <Text style={styles.retryPickupPhotoText}>Retry</Text>
+                            </TouchableOpacity>
+                          ) : null}
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={`Remove pickup photo ${index + 1}`}
+                            disabled={busy || uploadingPickupPhotos}
+                            onPress={() => handleRemovePickupPhoto(photo.id)}>
+                            <Text style={styles.removePickupPhotoText}>Remove</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                  <FieldError error={pickupPhotoError} />
+                </View>
+
                 {/* Pickup OTP Section */}
                 <View style={styles.otpSection}>
                   <Text style={styles.otpInputLabel}>Pickup OTP</Text>
@@ -1539,8 +1782,11 @@ export default function DriverJobDetailScreen({
 
                   <TouchableOpacity
                     accessibilityRole="button"
-                    style={[styles.primaryActionBtn, busy && styles.btnDisabled]}
-                    disabled={busy}
+                    style={[
+                      styles.primaryActionBtn,
+                      (busy || uploadingPickupPhotos) && styles.btnDisabled,
+                    ]}
+                    disabled={busy || uploadingPickupPhotos}
                     onPress={completePickup}>
                     {busy ? (
                       <View style={styles.btnLoadingRow}>
@@ -1549,7 +1795,7 @@ export default function DriverJobDetailScreen({
                       </View>
                     ) : (
                       <Text style={styles.primaryActionBtnText}>
-                        Verify OTP and complete pickup
+                        Verify Pickup & Collect
                       </Text>
                     )}
                   </TouchableOpacity>
@@ -2573,5 +2819,103 @@ const styles = StyleSheet.create({
     color: '#4B5563',
     textAlign: 'center',
     lineHeight: 20,
+  },
+  conditionPhotoRow: {
+    marginTop: 10,
+    gap: 6,
+  },
+  conditionPhotoThumb: {
+    width: '100%',
+    height: 140,
+    borderRadius: 10,
+    backgroundColor: '#F3F4F6',
+  },
+  conditionPhotoCaption: {
+    fontSize: 13,
+    color: '#374151',
+    fontWeight: '500',
+  },
+  expiredPhotoBox: {
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+  },
+  expiredPhotoText: {
+    fontSize: 12,
+    color: '#92400E',
+    fontWeight: '600',
+  },
+  pickupPhotoSection: {
+    marginTop: 14,
+    marginBottom: 8,
+  },
+  pickupPhotoBtnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
+  pickupPhotoBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#F9FAFB',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  pickupPhotoBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  pickupThumbGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 10,
+  },
+  pickupThumbCard: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  pickupThumbImg: {
+    width: 68,
+    height: 68,
+    borderRadius: 8,
+    backgroundColor: '#F3F4F6',
+  },
+  removePickupPhotoText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#B91C1C',
+  },
+  pickupProgressText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1D4ED8',
+    marginTop: 8,
+  },
+  pickupNoticeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#B45309',
+    marginTop: 6,
+  },
+  pickupThumbStatusText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#6B7280',
+  },
+  pickupThumbDoneText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  retryPickupPhotoText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1D4ED8',
   },
 });

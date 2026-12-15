@@ -130,4 +130,286 @@ describe('order review rewards summary', () => {
     await fireEvent.press(view.getByText('Service Unavailable'));
     expect(onContinue).not.toHaveBeenCalled();
   });
+
+  it('displays multi-photo progress, retry on failed upload, and hides picker at 5 photos', async () => {
+    const addr = {
+      id: 'addr-1',
+      label: 'Home',
+      address_line1: 'Road 1',
+      address_line2: null,
+      city: 'Hyderabad',
+      state: 'Telangana',
+      postal_code: '500068',
+      latitude: null,
+      longitude: null,
+      is_default: true,
+    };
+    const view = await render(
+      <OrderReviewScreen
+        selectedAddress={addr}
+        pickupDateLabel="Tomorrow"
+        pickupSlotLabel="Morning"
+        cartItems={[]}
+        cartSubtotal={400}
+        accessToken="token"
+        coupon={null}
+        onCouponChange={jest.fn()}
+        loyaltyPoints={0}
+        onLoyaltyPointsChange={jest.fn()}
+        selectedPackage={null}
+        onPackageChange={jest.fn()}
+        onBack={jest.fn()}
+        onChangeAddress={jest.fn()}
+        onChangePickupTime={jest.fn()}
+        onContinueToPayment={jest.fn()}
+        conditionPhotos={[
+          {id: '1', uri: 'file://1.webp', name: '1.webp', type: 'image/webp', size: 1000, uploadStatus: 'uploaded', storagePath: 'p/1.webp'},
+          {id: '2', uri: 'file://2.webp', name: '2.webp', type: 'image/webp', size: 1000, uploadStatus: 'failed', uploadError: 'Upload failed'},
+        ]}
+        uploadingConditionPhotos={true}
+        conditionPhotoProgress={{completed: 0, total: 2}}
+        conditionPhotoNotice="Only the first 2 photos were added (maximum 5 photos per order)."
+        onAddConditionPhoto={jest.fn()}
+        onRemoveConditionPhoto={jest.fn()}
+        onRetryConditionPhoto={jest.fn()}
+        onUpdateConditionPhotoCaption={jest.fn()}
+      />,
+    );
+
+    expect(view.getByText('Uploading 1 of 2 photos...')).toBeTruthy();
+    expect(view.getByText('Only the first 2 photos were added (maximum 5 photos per order).')).toBeTruthy();
+    expect(view.getByText('Retry')).toBeTruthy();
+
+    await view.rerender(
+      <OrderReviewScreen
+        selectedAddress={addr}
+        pickupDateLabel="Tomorrow"
+        pickupSlotLabel="Morning"
+        cartItems={[]}
+        cartSubtotal={400}
+        accessToken="token"
+        coupon={null}
+        onCouponChange={jest.fn()}
+        loyaltyPoints={0}
+        onLoyaltyPointsChange={jest.fn()}
+        selectedPackage={null}
+        onPackageChange={jest.fn()}
+        onBack={jest.fn()}
+        onChangeAddress={jest.fn()}
+        onChangePickupTime={jest.fn()}
+        onContinueToPayment={jest.fn()}
+        conditionPhotos={[
+          {id: '1', uri: 'file://1.webp', name: '1.webp', type: 'image/webp', size: 1000, uploadStatus: 'uploaded'},
+          {id: '2', uri: 'file://2.webp', name: '2.webp', type: 'image/webp', size: 1000, uploadStatus: 'uploaded'},
+          {id: '3', uri: 'file://3.webp', name: '3.webp', type: 'image/webp', size: 1000, uploadStatus: 'uploaded'},
+          {id: '4', uri: 'file://4.webp', name: '4.webp', type: 'image/webp', size: 1000, uploadStatus: 'uploaded'},
+          {id: '5', uri: 'file://5.webp', name: '5.webp', type: 'image/webp', size: 1000, uploadStatus: 'uploaded'},
+        ]}
+        onAddConditionPhoto={jest.fn()}
+      />,
+    );
+
+    expect(view.getByText('Maximum 5 photos attached.')).toBeTruthy();
+    expect(view.queryByLabelText('Choose garment photo from gallery')).toBeNull();
+  });
+
+  test('prompts OAuth users without a saved phone, validates 10-digit number, and saves before continuing', async () => {
+    const profileApi = require('../services/profileApi');
+    const updatePhoneSpy = jest
+      .spyOn(profileApi, 'updateCustomerPhone')
+      .mockResolvedValue({id: 'profile-1', full_name: 'Asha', phone: '+919876543210'});
+    const onPhoneSaved = jest.fn();
+    const onContinue = jest.fn();
+    const sampleAddr = {
+      id: 'addr-1',
+      label: 'Home',
+      address_line1: '123 Main St',
+      address_line2: null,
+      city: 'Hyderabad',
+      state: 'Telangana',
+      postal_code: '500068',
+      latitude: null,
+      longitude: null,
+      is_default: true,
+    };
+
+    const view = await render(
+      <OrderReviewScreen
+        selectedAddress={sampleAddr}
+        pickupDateLabel="Tomorrow"
+        pickupSlotLabel="Morning"
+        cartItems={[]}
+        cartSubtotal={400}
+        accessToken="token"
+        coupon={null}
+        onCouponChange={jest.fn()}
+        loyaltyPoints={0}
+        onLoyaltyPointsChange={jest.fn()}
+        selectedPackage={null}
+        onPackageChange={jest.fn()}
+        onBack={jest.fn()}
+        onChangeAddress={jest.fn()}
+        onChangePickupTime={jest.fn()}
+        onContinueToPayment={onContinue}
+        customerPhone={null}
+        onPhoneSaved={onPhoneSaved}
+      />,
+    );
+
+    await waitFor(() => expect(view.getByText('CONTACT MOBILE NUMBER (REQUIRED FOR PICKUP & DELIVERY)')).toBeTruthy());
+    await fireEvent.press(view.getByLabelText(/Continue to Payment/i));
+    expect(view.getByText('Please enter a valid 10-digit Indian mobile number starting with 6-9.')).toBeTruthy();
+    expect(onContinue).not.toHaveBeenCalled();
+
+    await fireEvent.changeText(view.getByLabelText('Contact mobile number'), '9876543210');
+    await fireEvent.press(view.getByLabelText(/Continue to Payment/i));
+    await waitFor(() => expect(updatePhoneSpy).toHaveBeenCalledWith('token', '+919876543210'));
+    expect(onPhoneSaved).toHaveBeenCalledWith('+919876543210');
+    expect(onContinue).toHaveBeenCalledTimes(1);
+    updatePhoneSpy.mockRestore();
+  });
+
+  test('bypasses phone prompt when customerPhone is already saved', async () => {
+    const onContinue = jest.fn();
+    const sampleAddr = {
+      id: 'addr-1',
+      label: 'Home',
+      address_line1: '123 Main St',
+      address_line2: null,
+      city: 'Hyderabad',
+      state: 'Telangana',
+      postal_code: '500068',
+      latitude: null,
+      longitude: null,
+      is_default: true,
+    };
+    const view = await render(
+      <OrderReviewScreen
+        selectedAddress={sampleAddr}
+        pickupDateLabel="Tomorrow"
+        pickupSlotLabel="Morning"
+        cartItems={[]}
+        cartSubtotal={400}
+        accessToken="token"
+        coupon={null}
+        onCouponChange={jest.fn()}
+        loyaltyPoints={0}
+        onLoyaltyPointsChange={jest.fn()}
+        selectedPackage={null}
+        onPackageChange={jest.fn()}
+        onBack={jest.fn()}
+        onChangeAddress={jest.fn()}
+        onChangePickupTime={jest.fn()}
+        onContinueToPayment={onContinue}
+        customerPhone="+919876543210"
+      />,
+    );
+
+    await waitFor(() => expect(view.queryByText('CONTACT MOBILE NUMBER (REQUIRED FOR PICKUP & DELIVERY)')).toBeNull());
+    await fireEvent.press(view.getByLabelText(/Continue to Payment/i));
+    expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+
+  test('surfaces duplicate phone conflict error inline without navigating', async () => {
+    const profileApi = require('../services/profileApi');
+    const updatePhoneSpy = jest
+      .spyOn(profileApi, 'updateCustomerPhone')
+      .mockRejectedValue(new Error('This mobile number is already linked to another Bright & White account.'));
+    const onContinue = jest.fn();
+    const sampleAddr = {
+      id: 'addr-1',
+      label: 'Home',
+      address_line1: '123 Main St',
+      address_line2: null,
+      city: 'Hyderabad',
+      state: 'Telangana',
+      postal_code: '500068',
+      latitude: null,
+      longitude: null,
+      is_default: true,
+    };
+
+    const view = await render(
+      <OrderReviewScreen
+        selectedAddress={sampleAddr}
+        pickupDateLabel="Tomorrow"
+        pickupSlotLabel="Morning"
+        cartItems={[]}
+        cartSubtotal={400}
+        accessToken="token"
+        coupon={null}
+        onCouponChange={jest.fn()}
+        loyaltyPoints={0}
+        onLoyaltyPointsChange={jest.fn()}
+        selectedPackage={null}
+        onPackageChange={jest.fn()}
+        onBack={jest.fn()}
+        onChangeAddress={jest.fn()}
+        onChangePickupTime={jest.fn()}
+        onContinueToPayment={onContinue}
+        customerPhone={null}
+      />,
+    );
+
+    await fireEvent.changeText(view.getByLabelText('Contact mobile number'), '9876543210');
+    await fireEvent.press(view.getByLabelText(/Continue to Payment/i));
+    await waitFor(() =>
+      expect(view.getByText('This mobile number is already linked to another Bright & White account.')).toBeTruthy(),
+    );
+    expect(onContinue).not.toHaveBeenCalled();
+    updatePhoneSpy.mockRestore();
+  });
+
+  test('auto-fills 10-digit phone from selectedAddress when customerPhone is null and allows Continue without re-typing', async () => {
+    const profileApi = require('../services/profileApi');
+    const updatePhoneSpy = jest.spyOn(profileApi, 'updateCustomerPhone').mockResolvedValue({phone: '+919876543210'});
+    const onContinue = jest.fn();
+    const onPhoneSaved = jest.fn();
+    const sampleAddr = {
+      id: 'addr-1',
+      label: 'Home',
+      address_line1: '123 Main St',
+      address_line2: null,
+      city: 'Hyderabad',
+      state: 'Telangana',
+      postal_code: '500068',
+      latitude: null,
+      longitude: null,
+      is_default: true,
+      phone: '+91 98765 43210',
+    } as any;
+
+    const view = await render(
+      <OrderReviewScreen
+        selectedAddress={sampleAddr}
+        pickupDateLabel="Tomorrow"
+        pickupSlotLabel="Morning"
+        cartItems={[]}
+        cartSubtotal={400}
+        accessToken="token"
+        coupon={null}
+        onCouponChange={jest.fn()}
+        loyaltyPoints={0}
+        onLoyaltyPointsChange={jest.fn()}
+        selectedPackage={null}
+        onPackageChange={jest.fn()}
+        onBack={jest.fn()}
+        onChangeAddress={jest.fn()}
+        onChangePickupTime={jest.fn()}
+        onContinueToPayment={onContinue}
+        customerPhone={null}
+        onPhoneSaved={onPhoneSaved}
+      />,
+    );
+
+    const input = view.getByLabelText('Contact mobile number');
+    expect(input.props.value).toBe('9876543210');
+    expect(view.getByText('Auto-filled from your profile · Edit if someone else is handing over')).toBeTruthy();
+
+    await fireEvent.press(view.getByLabelText(/Continue to Payment/i));
+    await waitFor(() => expect(updatePhoneSpy).toHaveBeenCalledWith('token', '+919876543210'));
+    expect(onPhoneSaved).toHaveBeenCalledWith('+919876543210');
+    expect(onContinue).toHaveBeenCalledTimes(1);
+    updatePhoneSpy.mockRestore();
+  });
 });

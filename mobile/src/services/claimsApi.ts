@@ -21,12 +21,23 @@ export type CustomerClaimPhotoRecord = {
   uploaded_by?: string;
 };
 
+export type ClaimPayoutMethod = 'upi' | 'bank_transfer';
+export type ClaimPayoutDetails = {
+  upiId?: string;
+  accountHolder?: string;
+  accountNumber?: string;
+  accountLast4?: string;
+  ifsc?: string;
+};
+
 export type CustomerClaim = {
   id: string;
   status: string;
   claim_type: ClaimType;
   description: string;
   created_at: string;
+  payout_method?: ClaimPayoutMethod | null;
+  payout_details?: ClaimPayoutDetails | null;
   customer_claim_photos?: CustomerClaimPhotoRecord[];
 };
 
@@ -66,6 +77,10 @@ export async function createClaim(
   claimType: ClaimType,
   description: string,
   clientRequestId = newRequestId(),
+  payoutPreference?: {
+    payoutMethod?: ClaimPayoutMethod;
+    payoutDetails?: ClaimPayoutDetails;
+  },
 ) {
   const trimmed = description.trim();
   if (!CLAIM_TYPES.some(option => option.value === claimType)) {
@@ -77,7 +92,17 @@ export async function createClaim(
   return apiRequest<CustomerClaim>(`/orders/${orderId}/claims`, {
     method: 'POST',
     accessToken: token,
-    body: {clientRequestId, claimType, description: trimmed},
+    body: {
+      clientRequestId,
+      claimType,
+      description: trimmed,
+      ...(payoutPreference?.payoutMethod
+        ? {
+            payoutMethod: payoutPreference.payoutMethod,
+            payoutDetails: payoutPreference.payoutDetails,
+          }
+        : {}),
+    },
   });
 }
 

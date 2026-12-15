@@ -55,6 +55,17 @@ export class AuthController {
   }
 
   @Public()
+  @Get('public-config')
+  publicConfig() {
+    return {
+      googleWebClientId:
+        process.env.GOOGLE_CLIENT_ID?.trim() ||
+        process.env.GOOGLE_WEB_CLIENT_ID?.trim() ||
+        null,
+    };
+  }
+
+  @Public()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('google')
   googleSignIn(@Body() dto: GoogleSignInDto) {

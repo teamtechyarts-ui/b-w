@@ -12,14 +12,21 @@ import {
 } from '@nestjs/common';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import { Throttle } from '@nestjs/throttler';
 import { CancelOrderDto } from './dto/cancel-order.dto';
 import { CreateOrderDto } from './dto/create-order.dto';
+import {
+  AttachConditionPhotoDto,
+  CreateConditionPhotoUploadDto,
+} from './dto/condition-photo.dto';
+import { OrderConditionPhotosService } from './order-condition-photos.service';
 import { OrdersService } from './orders.service';
 
 @Controller('orders')
 export class OrdersController {
   constructor(
     private readonly orders: OrdersService,
+    private readonly conditionPhotos: OrderConditionPhotosService,
   ) {}
 
   @Get('serviceability')
@@ -59,6 +66,7 @@ export class OrdersController {
     );
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post()
   create(
     @Req() req: any,
@@ -117,6 +125,60 @@ export class OrdersController {
     return this.orders.history(
       req.user.id,
       id,
+    );
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Post('condition-photos/upload-url')
+  createCheckoutConditionPhotoUploadUrl(
+    @Req() req: any,
+    @Body() dto: CreateConditionPhotoUploadDto,
+  ) {
+    return this.conditionPhotos.createCheckoutUploadUrl(
+      req.user.id,
+      dto.fileName,
+    );
+  }
+
+  @Post(':id/condition-photos/upload-url')
+  createOrderConditionPhotoUploadUrl(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateConditionPhotoUploadDto,
+  ) {
+    return this.conditionPhotos.createOrderUploadUrl(
+      req.user.id,
+      id,
+      dto.fileName,
+      dto.uploaderRole,
+    );
+  }
+
+  @Post(':id/condition-photos')
+  attachOrderConditionPhoto(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AttachConditionPhotoDto,
+  ) {
+    return this.conditionPhotos.attachOrderPhoto(
+      req.user.id,
+      id,
+      dto.storagePath,
+      dto.caption,
+      dto.orderItemId,
+    );
+  }
+
+  @Get(':id/condition-photos/:photoId/view-url')
+  getOrderConditionPhotoViewUrl(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('photoId', ParseUUIDPipe) photoId: string,
+  ) {
+    return this.conditionPhotos.getSignedPhotoUrlForRequester(
+      req.user.id,
+      id,
+      photoId,
     );
   }
 

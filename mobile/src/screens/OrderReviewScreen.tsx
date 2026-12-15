@@ -10,14 +10,21 @@ import type {CustomerPackage} from '../services/packagesApi';
 import {packageDiscount} from '../utils/packagePricing';
 import type {CouponResult} from '../services/growthApi';
 import {ServiceabilityResponse, checkOrderServiceability} from '../services/ordersApi';
+import {updateCustomerPhone, validateIndianPhone} from '../services/profileApi';
+import {
+  MAX_CONDITION_PHOTOS,
+  type PendingConditionPhoto,
+} from '../services/conditionPhotosApi';
 import {borderRadius, colors, shadows, spacing, typography} from '../theme/designSystem';
 
 import {
   ActivityIndicator,
+  Image,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -50,7 +57,30 @@ type OrderReviewScreenProps = {
   onChangeAddress: () => void;
   onChangePickupTime: () => void;
   onContinueToPayment: () => void;
+  customerPhone?: string | null;
+  onPhoneSaved?: (normalizedPhone: string) => void;
+  conditionPhotos?: PendingConditionPhoto[];
+  conditionPhotoError?: string;
+  conditionPhotoNotice?: string;
+  uploadingConditionPhotos?: boolean;
+  conditionPhotoProgress?: {completed: number; total: number} | null;
+  onAddConditionPhoto?: (source: 'camera' | 'library') => void;
+  onRemoveConditionPhoto?: (photoId: string) => void;
+  onRetryConditionPhoto?: (photoId: string) => void;
+  onUpdateConditionPhotoCaption?: (photoId: string, caption: string) => void;
 };
+
+function extractTenDigitIndianPhone(raw?: string | null): string {
+  const digits = (raw ?? '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith('0')) {
+    return digits.slice(1);
+  }
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
 
 export default function OrderReviewScreen({
   selectedAddress,
@@ -70,10 +100,46 @@ export default function OrderReviewScreen({
   onChangeAddress,
   onChangePickupTime,
   onContinueToPayment,
+  customerPhone = null,
+  onPhoneSaved,
+  conditionPhotos = [],
+  conditionPhotoError = '',
+  conditionPhotoNotice = '',
+  uploadingConditionPhotos = false,
+  conditionPhotoProgress = null,
+  onAddConditionPhoto,
+  onRemoveConditionPhoto,
+  onRetryConditionPhoto,
+  onUpdateConditionPhotoCaption,
 }: OrderReviewScreenProps) {
   const [pointsPerRupee, setPointsPerRupee] = useState(10);
   const [serviceability, setServiceability] = useState<ServiceabilityResponse | null>(null);
   const [checkingServiceability, setCheckingServiceability] = useState(false);
+  const initialAutoPhone = extractTenDigitIndianPhone(
+    customerPhone ||
+      (selectedAddress as any)?.phone ||
+      (selectedAddress as any)?.contactPhone ||
+      (selectedAddress as any)?.contact_phone,
+  );
+  const [phoneInput, setPhoneInput] = useState(initialAutoPhone);
+  const [hasManualPhoneEdit, setHasManualPhoneEdit] = useState(false);
+  const [autoFilledFromProfile, setAutoFilledFromProfile] = useState(Boolean(initialAutoPhone));
+  const [phoneError, setPhoneError] = useState('');
+  const [savingPhone, setSavingPhone] = useState(false);
+
+  useEffect(() => {
+    if (hasManualPhoneEdit) return;
+    const candidate = extractTenDigitIndianPhone(
+      customerPhone ||
+        (selectedAddress as any)?.phone ||
+        (selectedAddress as any)?.contactPhone ||
+        (selectedAddress as any)?.contact_phone,
+    );
+    if (candidate) {
+      setPhoneInput(prev => prev || candidate);
+      setAutoFilledFromProfile(true);
+    }
+  }, [customerPhone, selectedAddress, hasManualPhoneEdit]);
 
   useEffect(() => {
     let active = true;
@@ -138,9 +204,42 @@ export default function OrderReviewScreen({
     ],
   );
 
+  const requiresContactPhone = !customerPhone?.trim();
+
+  const handleContinuePress = async () => {
+    if (!requiresContactPhone) {
+      onContinueToPayment();
+      return;
+    }
+
+    const {normalized, error} = validateIndianPhone(phoneInput);
+    if (error || !normalized) {
+      setPhoneError(error || 'Please enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+
+    setPhoneError('');
+    setSavingPhone(true);
+    try {
+      await updateCustomerPhone(accessToken, normalized);
+      onPhoneSaved?.(normalized);
+      onContinueToPayment();
+    } catch (err) {
+      setPhoneError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to save mobile number. Please try again.',
+      );
+    } finally {
+      setSavingPhone(false);
+    }
+  };
+
   const isContinueDisabled =
     cartSubtotal < (pricingPolicy?.minimumOrderAmount ?? 0) ||
     checkingServiceability ||
+    uploadingConditionPhotos ||
+    savingPhone ||
     (serviceability !== null && !serviceability.serviceable);
 
   return (
@@ -324,6 +423,147 @@ export default function OrderReviewScreen({
             ))}
           </View>
 
+          {onAddConditionPhoto ? (
+            <>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>
+                  ADD GARMENT PHOTOS (OPTIONAL) · {conditionPhotos.length}/{MAX_CONDITION_PHOTOS}
+                </Text>
+              </View>
+              <View style={styles.reviewCard}>
+                <Text style={styles.photoHelperText}>
+                  Show stains, tears, delicate fabric issues, or special care instructions for our driver and facility team.
+                </Text>
+                {conditionPhotos.length < MAX_CONDITION_PHOTOS ? (
+                  <View style={styles.photoActionRow}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Take garment photo"
+                      disabled={uploadingConditionPhotos}
+                      style={[
+                        styles.photoPickerBtn,
+                        uploadingConditionPhotos && styles.photoPickerBtnDisabled,
+                      ]}
+                      onPress={() => onAddConditionPhoto('camera')}>
+                      <Text style={styles.photoPickerBtnText}>Take Photo</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Choose garment photo from gallery"
+                      disabled={uploadingConditionPhotos}
+                      style={[
+                        styles.photoPickerBtn,
+                        uploadingConditionPhotos && styles.photoPickerBtnDisabled,
+                      ]}
+                      onPress={() => onAddConditionPhoto('library')}>
+                      <Text style={styles.photoPickerBtnText}>Choose from Gallery</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <Text style={styles.photoMaxNoticeText}>
+                    Maximum {MAX_CONDITION_PHOTOS} photos attached.
+                  </Text>
+                )}
+
+                {uploadingConditionPhotos && conditionPhotoProgress ? (
+                  <Text style={styles.photoProgressText}>
+                    Uploading {Math.min(conditionPhotoProgress.completed + 1, conditionPhotoProgress.total)} of {conditionPhotoProgress.total} photos...
+                  </Text>
+                ) : null}
+
+                {conditionPhotoNotice ? (
+                  <Text style={styles.photoNoticeText}>{conditionPhotoNotice}</Text>
+                ) : null}
+
+                {conditionPhotoError ? (
+                  <Text style={styles.photoErrorText}>{conditionPhotoError}</Text>
+                ) : null}
+
+                {conditionPhotos.map((photo, idx) => (
+                  <View key={photo.id} style={styles.pendingPhotoRow}>
+                    <Image source={{uri: photo.uri}} style={styles.pendingPhotoThumb} />
+                    <View style={styles.pendingPhotoMeta}>
+                      <TextInput
+                        accessibilityLabel={`Note for garment photo ${idx + 1}`}
+                        placeholder="Optional note (e.g. collar stain, delicate silk)"
+                        placeholderTextColor={colors.textMuted}
+                        value={photo.caption || ''}
+                        onChangeText={text => onUpdateConditionPhotoCaption?.(photo.id, text)}
+                        style={styles.photoCaptionInput}
+                      />
+                      <View style={styles.pendingPhotoActions}>
+                        {photo.uploadStatus === 'uploading' ? (
+                          <Text style={styles.photoStatusText}>Uploading...</Text>
+                        ) : photo.uploadStatus === 'uploaded' ? (
+                          <Text style={styles.photoStatusDoneText}>Uploaded</Text>
+                        ) : photo.uploadStatus === 'failed' ? (
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={`Retry garment photo ${idx + 1}`}
+                            onPress={() => onRetryConditionPhoto?.(photo.id)}>
+                            <Text style={styles.retryPhotoBtnText}>Retry</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove garment photo ${idx + 1}`}
+                          onPress={() => onRemoveConditionPhoto?.(photo.id)}
+                          style={styles.removePhotoBtn}>
+                          <Text style={styles.removePhotoBtnText}>Remove</Text>
+                        </TouchableOpacity>
+                      </View>
+                      {photo.uploadStatus === 'failed' && photo.uploadError ? (
+                        <Text style={styles.photoErrorText}>{photo.uploadError}</Text>
+                      ) : null}
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </>
+          ) : null}
+
+          {/* Contact Mobile Number (Required for OAuth users without a saved phone) */}
+          {requiresContactPhone ? (
+            <>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>CONTACT MOBILE NUMBER (REQUIRED FOR PICKUP & DELIVERY)</Text>
+              </View>
+              <View style={styles.reviewCard}>
+                <View style={styles.phoneInputRow}>
+                  <View style={styles.phonePrefixBox}>
+                    <Text style={styles.phonePrefixText}>+91</Text>
+                  </View>
+                  <TextInput
+                    accessibilityLabel="Contact mobile number"
+                    style={styles.phoneInput}
+                    value={phoneInput}
+                    onChangeText={text => {
+                      const digitsOnly = text.replace(/\D/g, '').slice(0, 10);
+                      setHasManualPhoneEdit(true);
+                      setAutoFilledFromProfile(false);
+                      setPhoneInput(digitsOnly);
+                      if (phoneError) setPhoneError('');
+                    }}
+                    placeholder="10-digit mobile number"
+                    placeholderTextColor={colors.textMuted}
+                    keyboardType="phone-pad"
+                    maxLength={10}
+                  />
+                </View>
+                <Text style={styles.phoneHelperText}>
+                  {autoFilledFromProfile
+                    ? 'Auto-filled from your profile · Edit if someone else is handing over'
+                    : 'Drivers use this number to coordinate garment pickup and delivery'}
+                </Text>
+                {phoneError ? (
+                  <Text accessibilityRole="alert" style={styles.phoneErrorText}>
+                    {phoneError}
+                  </Text>
+                ) : null}
+              </View>
+            </>
+          ) : null}
+
           {/* Coupons & Offers */}
           <CouponSection
             accessToken={accessToken}
@@ -409,10 +649,12 @@ export default function OrderReviewScreen({
               isContinueDisabled && styles.continueButtonDisabled,
             ]}
             disabled={isContinueDisabled}
-            onPress={onContinueToPayment}>
+            onPress={handleContinuePress}>
             <View style={styles.btnContentRow}>
               <Text style={styles.continueButtonText}>
-                {checkingServiceability
+                {savingPhone
+                  ? 'Saving contact number...'
+                  : checkingServiceability
                   ? 'Checking serviceability...'
                   : serviceability && !serviceability.serviceable
                   ? 'Service Unavailable'
@@ -473,6 +715,47 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '800',
     color: colors.textPrimary,
+  },
+  phoneInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  phonePrefixBox: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSubtle,
+  },
+  phonePrefixText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  phoneInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    backgroundColor: colors.surface,
+  },
+  phoneHelperText: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: spacing.xs,
+  },
+  phoneErrorText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.danger,
+    marginTop: spacing.xs,
   },
   headerSpacer: {
     width: 54,
@@ -775,5 +1058,111 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.dangerText,
     marginTop: 2,
+  },
+  photoHelperText: {
+    fontSize: 12,
+    color: colors.textMuted,
+    lineHeight: 17,
+    marginBottom: spacing.sm,
+  },
+  photoActionRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  photoPickerBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSubtle,
+    borderRadius: borderRadius.md,
+    paddingVertical: spacing.sm,
+    alignItems: 'center',
+  },
+  photoPickerBtnDisabled: {
+    opacity: 0.45,
+  },
+  photoPickerBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  photoErrorText: {
+    fontSize: 12,
+    color: colors.dangerText,
+    marginTop: spacing.xs,
+  },
+  pendingPhotoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  pendingPhotoThumb: {
+    width: 56,
+    height: 56,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.surfaceSubtle,
+  },
+  pendingPhotoMeta: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  photoCaptionInput: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: borderRadius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    fontSize: 12,
+    color: colors.textPrimary,
+    backgroundColor: colors.surface,
+  },
+  removePhotoBtn: {
+    alignSelf: 'flex-start',
+  },
+  removePhotoBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.dangerText,
+  },
+  pendingPhotoActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  photoProgressText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.primary,
+    marginTop: spacing.xs,
+  },
+  photoNoticeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.warningText,
+    marginTop: spacing.xs,
+  },
+  photoMaxNoticeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  photoStatusText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  photoStatusDoneText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  retryPhotoBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
   },
 });

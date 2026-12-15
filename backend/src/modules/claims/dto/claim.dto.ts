@@ -1,4 +1,4 @@
-import { IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { IsIn, IsObject, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 
 export class CreateCustomerClaimDto {
   @IsUUID()
@@ -14,6 +14,14 @@ export class CreateCustomerClaimDto {
   @IsOptional()
   @IsUUID()
   orderItemId?: string;
+
+  @IsOptional()
+  @IsIn(['upi', 'bank_transfer'])
+  payoutMethod?: 'upi' | 'bank_transfer';
+
+  @IsOptional()
+  @IsObject()
+  payoutDetails?: Record<string, any>;
 }
 
 export class CreateClaimPhotoUploadDto {

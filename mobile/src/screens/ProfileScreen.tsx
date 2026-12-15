@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View} from 'react-native';
+import {ActivityIndicator, Alert, Image, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {deleteCustomerAccount, getCustomerProfile, updateCustomerName, validateName} from '../services/profileApi';
 import type {CustomerRecord} from '../services/profileApi';
@@ -7,13 +7,15 @@ import {useSafeFocusEffect} from '../hooks/useSafeFocusEffect';
 
 type Props = {
   accessToken: string;
+  fallbackEmail?: string | null;
+  fallbackName?: string | null;
   onBack: () => void;
   onAddresses: () => void;
   onLogout: () => Promise<void>;
   onProfileUpdated?: (name: string) => void;
 };
 
-export default function ProfileScreen({accessToken, onBack, onAddresses, onLogout, onProfileUpdated}: Props) {
+export default function ProfileScreen({accessToken, fallbackEmail, fallbackName, onBack, onAddresses, onLogout, onProfileUpdated}: Props) {
   const [record, setRecord] = useState<CustomerRecord | null>(null);
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(true);
@@ -36,7 +38,7 @@ export default function ProfileScreen({accessToken, onBack, onAddresses, onLogou
       const result = await getCustomerProfile(accessToken);
       if (seq === requestSeqRef.current) {
         setRecord(result);
-        setName(result.profiles?.full_name ?? '');
+        setName(result.profiles?.full_name ?? fallbackName ?? '');
       }
     } catch (cause) {
       if (seq === requestSeqRef.current) {
@@ -48,7 +50,7 @@ export default function ProfileScreen({accessToken, onBack, onAddresses, onLogou
         setRefreshing(false);
       }
     }
-  }, [accessToken]);
+  }, [accessToken, fallbackName]);
 
   useEffect(() => {load();}, [load]);
 
@@ -119,19 +121,26 @@ export default function ProfileScreen({accessToken, onBack, onAddresses, onLogou
         {!record && !loading ? <TouchableOpacity onPress={() => {load();}}><Text style={styles.link}>Retry</Text></TouchableOpacity> : null}
         {record ? (
           <>
+            {record.profiles?.avatar_path && /^https?:\/\//i.test(record.profiles.avatar_path) ? (
+              <Image
+                source={{uri: record.profiles.avatar_path}}
+                accessibilityLabel="Profile photo"
+                style={styles.avatar}
+              />
+            ) : null}
             <Text style={styles.label}>Name</Text>
             <TextInput accessibilityLabel="Full name" style={styles.input} value={name} onChangeText={setName} maxLength={150} autoCapitalize="words" />
             <TouchableOpacity style={styles.button} disabled={saving} onPress={() => {save();}}>
               <Text style={styles.buttonText}>{saving ? 'Saving…' : 'Save name'}</Text>
             </TouchableOpacity>
             <View style={styles.card}>
-              <Text style={styles.label}>Verified phone</Text>
-              <Text>{record.profiles?.phone || 'Unavailable'}</Text>
-              <Text>Phone changes require a new verified login.</Text>
+              <Text style={styles.label}>Email</Text>
+              <Text>{record.profiles?.email || fallbackEmail || 'No email saved'}</Text>
             </View>
             <View style={styles.card}>
-              <Text style={styles.label}>Email</Text>
-              <Text>{record.profiles?.email || 'No email saved'}</Text>
+              <Text style={styles.label}>Verified phone</Text>
+              <Text>{record.profiles?.phone || 'Not added'}</Text>
+              <Text>Phone changes require a new verified login.</Text>
             </View>
             <TouchableOpacity onPress={onAddresses} style={styles.card}>
               <Text style={styles.link}>Manage saved addresses →</Text>
@@ -158,6 +167,7 @@ const styles = StyleSheet.create({
   page: {flex: 1, backgroundColor: '#fff'},
   content: {padding: 20, gap: 14},
   title: {fontSize: 24, fontWeight: '700'},
+  avatar: {width: 64, height: 64, borderRadius: 32, backgroundColor: '#F3F4F6'},
   label: {fontWeight: '700'},
   input: {borderWidth: 1, borderColor: '#ccc', borderRadius: 10, padding: 12},
   button: {backgroundColor: '#111', borderRadius: 10, padding: 14},

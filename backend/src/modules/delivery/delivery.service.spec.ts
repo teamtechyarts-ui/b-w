@@ -69,7 +69,8 @@ describe('DeliveryService', () => {
             'claim_period_active',
           assignmentStatus:
             'completed',
-          claimPeriodDays: 7,
+          claimPeriodHours: 24,
+          claimPeriodDays: 1,
         },
         error: null,
       });
