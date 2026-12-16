@@ -194,19 +194,6 @@ export class OrderConditionPhotosService {
       );
     }
 
-    const { count } = await this.s.admin
-      .from('order_condition_photos')
-      .select('id', { count: 'exact', head: true })
-      .eq('order_id', orderId)
-      .eq('uploader_role', role)
-      .is('deleted_at', null);
-
-    if ((count ?? 0) >= MAX_ORDER_CONDITION_PHOTOS_PER_ROLE) {
-      throw new BadRequestException(
-        `You can upload up to ${MAX_ORDER_CONDITION_PHOTOS_PER_ROLE} garment photos per order.`,
-      );
-    }
-
     const path = `${orderId}/${role}/${randomUUID()}.${ext}`;
     const { data, error } = await this.s.admin.storage
       .from(ORDER_CONDITION_PHOTOS_BUCKET)
@@ -233,11 +220,6 @@ export class OrderConditionPhotosService {
   ) {
     if (!photos?.length) {
       return [];
-    }
-    if (photos.length > MAX_ORDER_CONDITION_PHOTOS_PER_ROLE) {
-      throw new BadRequestException(
-        `At most ${MAX_ORDER_CONDITION_PHOTOS_PER_ROLE} customer garment photos are allowed per order.`,
-      );
     }
 
     const expiresAt = new Date(
@@ -312,19 +294,6 @@ export class OrderConditionPhotosService {
       role = 'customer';
     } else {
       throw new BadRequestException('Invalid condition photo storage path.');
-    }
-
-    const { count } = await this.s.admin
-      .from('order_condition_photos')
-      .select('id', { count: 'exact', head: true })
-      .eq('order_id', orderId)
-      .eq('uploader_role', role)
-      .is('deleted_at', null);
-
-    if ((count ?? 0) >= MAX_ORDER_CONDITION_PHOTOS_PER_ROLE) {
-      throw new BadRequestException(
-        `At most ${MAX_ORDER_CONDITION_PHOTOS_PER_ROLE} ${role} photos are allowed per order.`,
-      );
     }
 
     const expiresAt = new Date(

@@ -16,6 +16,22 @@ function fluentResult(data: any, error: any = null) {
 }
 
 describe('ClaimsService Security & Isolation Matrix', () => {
+  const validClaimPhoto = 'staging/profile-1/order-1/00000000-0000-4000-8000-000000000010.jpg';
+
+  it('rejects claim creation when no evidence photo is attached', async () => {
+    const rpc = jest.fn();
+    const service = new ClaimsService({ admin: { rpc } } as any);
+    await expect(
+      service.create('profile-1', 'order-1', {
+        clientRequestId: '00000000-0000-4000-8000-000000000001',
+        claimType: 'damage',
+        description: 'A shirt was returned with a visible tear.',
+        photoPaths: [],
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it('submits a customer claim through the atomic claim-window RPC', async () => {
     const claim = {
       id: 'claim-1',
@@ -31,8 +47,9 @@ describe('ClaimsService Security & Isolation Matrix', () => {
         clientRequestId: '00000000-0000-4000-8000-000000000001',
         claimType: 'damage',
         description: 'A shirt was returned with a visible tear.',
+        photoPaths: [validClaimPhoto],
       }),
-    ).resolves.toEqual(claim);
+    ).resolves.toMatchObject(claim);
     expect(rpc).toHaveBeenCalledWith('create_customer_order_claim_atomic', {
       p_order_id: 'order-1',
       p_profile_id: 'profile-1',
@@ -165,6 +182,7 @@ describe('ClaimsService Security & Isolation Matrix', () => {
         clientRequestId: '00000000-0000-4000-8000-000000000001',
         claimType: 'quality',
         description: 'The cleaning quality does not match the order.',
+        photoPaths: [validClaimPhoto],
       }),
     ).rejects.toBeInstanceOf(ConflictException);
   });
@@ -282,9 +300,10 @@ describe('ClaimsService Security & Isolation Matrix', () => {
       clientRequestId: '00000000-0000-4000-8000-000000000009',
       claimType: 'damage',
       description: 'Collar tear after wash.',
+      photoPaths: [validClaimPhoto],
     });
 
-    expect(res).toEqual({ ...insertedClaim, duplicate: false });
+    expect(res).toMatchObject({ ...insertedClaim, duplicate: false });
     expect(from).toHaveBeenCalledWith('customer_order_claims');
   });
 });

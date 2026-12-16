@@ -1,7 +1,12 @@
+import {Platform} from 'react-native';
 import {launchCamera, launchImageLibrary, type Asset} from 'react-native-image-picker';
 import {apiRequest} from './api';
 import {DEV_IOS_STORAGE_ORIGIN} from '../config/environment';
 import {compressClaimPhoto, MAX_CLAIM_PHOTO_BYTES} from '../utils/imageCompression';
+import {
+  ensureNativeCameraPermission,
+  pickImagesFromWebInput,
+} from '../utils/cameraPicker';
 
 export type ClaimType = 'damage' | 'missing_item' | 'quality' | 'delivery' | 'other';
 export const CLAIM_TYPES: ReadonlyArray<{value: ClaimType; label: string}> = [
@@ -81,6 +86,7 @@ export async function createClaim(
     payoutMethod?: ClaimPayoutMethod;
     payoutDetails?: ClaimPayoutDetails;
   },
+  photoPaths: string[] = [],
 ) {
   const trimmed = description.trim();
   if (!CLAIM_TYPES.some(option => option.value === claimType)) {
@@ -89,6 +95,9 @@ export async function createClaim(
   if (trimmed.length < 10 || trimmed.length > 4000) {
     throw new Error('Describe the issue in 10 to 4000 characters.');
   }
+  if (!Array.isArray(photoPaths) || photoPaths.length < 1) {
+    throw new Error('Please attach at least one photo showing the issue to raise a claim.');
+  }
   return apiRequest<CustomerClaim>(`/orders/${orderId}/claims`, {
     method: 'POST',
     accessToken: token,
@@ -96,6 +105,7 @@ export async function createClaim(
       clientRequestId,
       claimType,
       description: trimmed,
+      photoPaths,
       ...(payoutPreference?.payoutMethod
         ? {
             payoutMethod: payoutPreference.payoutMethod,
@@ -108,40 +118,56 @@ export async function createClaim(
 
 export async function chooseClaimPhotos(
   source: 'library' | 'camera' = 'library',
-  maxSelection = 5,
+  maxSelection = 0,
 ): Promise<ClaimPhoto[]> {
-  const options = {
-    mediaType: 'photo' as const,
-    maxWidth: 1280,
-    maxHeight: 1280,
-    quality: 0.8 as const,
-    assetRepresentationMode: 'compatible' as const,
-    includeBase64: true,
-  };
+  let assets: Asset[] = [];
 
-  const result =
-    source === 'camera'
-      ? await launchCamera(options)
-      : await launchImageLibrary({...options, selectionLimit: maxSelection});
-
-  if (result.didCancel || !result.assets || result.assets.length === 0) return [];
-
-  if (result.errorCode === 'camera_unavailable') {
-    throw new Error('Camera access is required to take a claim photo.');
-  }
-  if (result.errorCode === 'permission') {
-    throw new Error(
-      source === 'camera'
-        ? 'Camera access is required to take a claim photo.'
-        : 'Photo library permission was denied. Please allow photo access in Settings.',
+  if (Platform.OS === 'web') {
+    assets = await pickImagesFromWebInput(
+      source,
+      source === 'library' && maxSelection !== 1,
     );
+  } else {
+    if (source === 'camera') {
+      await ensureNativeCameraPermission();
+    }
+    const options = {
+      mediaType: 'photo' as const,
+      maxWidth: 1280,
+      maxHeight: 1280,
+      quality: 0.8 as const,
+      saveToPhotos: false,
+      assetRepresentationMode: 'compatible' as const,
+      includeBase64: true,
+    };
+
+    const result =
+      source === 'camera'
+        ? await launchCamera(options)
+        : await launchImageLibrary({...options, selectionLimit: maxSelection});
+
+    if (result.errorCode === 'camera_unavailable') {
+      throw new Error('Camera access is required to take a claim photo.');
+    }
+    if (result.errorCode === 'permission') {
+      throw new Error(
+        source === 'camera'
+          ? 'Camera access is required to take a claim photo.'
+          : 'Photo library permission was denied. Please allow photo access in Settings.',
+      );
+    }
+    if (result.errorCode) {
+      throw new Error(result.errorMessage || 'Unable to capture or select photograph.');
+    }
+
+    if (result.didCancel || !result.assets || result.assets.length === 0) return [];
+    assets = result.assets;
   }
-  if (result.errorCode) {
-    throw new Error(result.errorMessage || 'Unable to capture or select photograph.');
-  }
+
+  if (assets.length === 0) return [];
 
   const photos: ClaimPhoto[] = [];
-  for (const asset of result.assets) {
+  for (const asset of assets) {
     if (!asset.uri) continue;
 
     console.log('[CLAIM_UPLOAD_TRACE] PICKER_SELECTED', {
@@ -182,6 +208,56 @@ export async function chooseClaimPhoto(
 ): Promise<ClaimPhoto | null> {
   const photos = await chooseClaimPhotos(source, 1);
   return photos[0] || null;
+}
+
+export async function uploadOrderClaimPhoto(
+  token: string,
+  orderId: string,
+  photo: ClaimPhoto,
+): Promise<{path: string}> {
+  if (!photo?.uri || !photo?.name) {
+    throw new Error('Choose a JPG, PNG, or WEBP photo before uploading.');
+  }
+  const cleanName = photo.name.trim().toLowerCase();
+  if (!/\.(jpg|jpeg|png|webp)$/i.test(cleanName)) {
+    throw new Error('Claim photograph must be JPG, JPEG, PNG, or WEBP.');
+  }
+  if (photo.size && photo.size > MAX_CLAIM_PHOTO_BYTES) {
+    throw new Error('Photo must be 5 MB or smaller.');
+  }
+
+  const upload = await apiRequest<{path: string; signedUrl: string}>(
+    `/orders/${orderId}/claims/photos/upload-url`,
+    {
+      method: 'POST',
+      accessToken: token,
+      body: {fileName: photo.name},
+    },
+  );
+
+  let fileBody: Blob;
+  if (photo.blob) {
+    fileBody = photo.blob;
+  } else {
+    const fileRes = await fetch(photo.uri);
+    if (!fileRes.ok) {
+      throw new Error('Unable to read selected image file from device.');
+    }
+    fileBody = await fileRes.blob();
+  }
+
+  const putRes = await fetch(deviceReachableUploadUrl(upload.signedUrl), {
+    method: 'PUT',
+    headers: {
+      'Content-Type': photo.type || 'image/jpeg',
+    },
+    body: fileBody,
+  });
+  if (!putRes.ok) {
+    throw new Error(`Photo upload failed with status ${putRes.status}.`);
+  }
+
+  return {path: upload.path};
 }
 
 export async function uploadClaimPhoto(

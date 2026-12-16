@@ -114,7 +114,6 @@ export class CreateOrderDto {
 
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(5)
   @ValidateNested({ each: true })
   @Type(() => CreateOrderConditionPhotoDto)
   conditionPhotos?: CreateOrderConditionPhotoDto[];

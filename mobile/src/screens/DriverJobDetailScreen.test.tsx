@@ -454,7 +454,7 @@ test('requires garment review, pickup photo, and six-digit OTP, and displays bac
     ).toBeTruthy(),
   );
   await fireEvent.press(view.getByLabelText('Take pickup condition photo'));
-  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', 5, expect.any(Set)));
+  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', undefined, expect.any(Set)));
 
   await fireEvent.press(view.getByText('Verify Pickup & Collect'));
   await waitFor(() =>
@@ -494,7 +494,7 @@ test('successful pickup OTP refreshes the job and shows the next valid state', a
   );
   await fireEvent.press(view.getByLabelText('I checked the garments handed over'));
   await fireEvent.press(view.getByLabelText('Take pickup condition photo'));
-  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', 5, expect.any(Set)));
+  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', undefined, expect.any(Set)));
   await fireEvent.changeText(
     view.getByPlaceholderText('Six-digit pickup OTP'),
     '123456',
@@ -1258,7 +1258,7 @@ test('empty pickup OTP blocks network request and shows inline field error direc
   // Check garment handover box and attach pickup photo first
   await fireEvent.press(view.getByLabelText('I checked the garments handed over'));
   await fireEvent.press(view.getByLabelText('Take pickup condition photo'));
-  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', 5, expect.any(Set)));
+  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', undefined, expect.any(Set)));
 
   // Leave OTP input empty and click submit
   await fireEvent.press(view.getByText('Verify Pickup & Collect'));
@@ -1458,7 +1458,7 @@ test('pickup OTP verification displays success modal and automatically triggers 
 
   await fireEvent.press(view.getByRole('checkbox'));
   await fireEvent.press(view.getByLabelText('Take pickup condition photo'));
-  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', 5, expect.any(Set)));
+  await waitFor(() => expect(chooseConditionPhotos).toHaveBeenCalledWith('camera', undefined, expect.any(Set)));
   await fireEvent.changeText(
     view.getByPlaceholderText('Six-digit pickup OTP'),
     '654321',

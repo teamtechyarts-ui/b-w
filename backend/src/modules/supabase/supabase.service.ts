@@ -192,6 +192,23 @@ export class SupabaseService {
     }
   }
 
+  private static readonly SUPPRESSED_FACILITY_NOTIFICATION_TYPES = new Set([
+    'order_facility_intake',
+    'order_processing',
+    'order_ready_for_delivery',
+    'order_in_transit_to_facility',
+    'order.received_at_facility',
+    'order.at_facility',
+    'order.processing',
+    'order.washing',
+    'order.drying',
+    'order.ironing',
+    'order.pressing',
+    'order.quality_check',
+    'order.ready_for_dispatch',
+    'order.ready_for_delivery',
+  ]);
+
   async createAndBroadcastNotification(params: {
     profileId: string;
     orderId?: string | null;
@@ -202,6 +219,9 @@ export class SupabaseService {
     channels?: string[];
   }): Promise<any> {
     if (!params.profileId) return null;
+    if (SupabaseService.SUPPRESSED_FACILITY_NOTIFICATION_TYPES.has(params.notificationType)) {
+      return null;
+    }
 
     console.log('[BUSINESS_EVENT_CREATED]', {
       notificationType: params.notificationType,

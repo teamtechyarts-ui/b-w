@@ -23,9 +23,11 @@ jest.mock('../services/claimsApi', () => ({
     {value: 'missing_item', label: 'Missing item'},
   ],
   chooseClaimPhoto: jest.fn(),
+  chooseClaimPhotos: jest.fn(),
   createClaim: jest.fn(),
   getOrderClaims: jest.fn(),
   uploadClaimPhoto: jest.fn(),
+  uploadOrderClaimPhoto: jest.fn(),
   deviceReachableUploadUrl: (url: string) => url,
 }));
 jest.mock('../services/paymentsApi', () => ({
@@ -136,13 +138,18 @@ describe('OrderCareSection', () => {
       claim_deadline_at: new Date(Date.now() + 60000).toISOString(),
     };
     claims.mockResolvedValueOnce([]); // Initially no claim
-    photo.mockResolvedValueOnce({
-      uri: 'file:///photo.webp',
-      name: 'photo.webp',
-      type: 'image/webp',
-    });
+    const claimsApi = require('../services/claimsApi');
+    const choosePhotos = claimsApi.chooseClaimPhotos as jest.Mock;
+    const uploadOrderPhoto = claimsApi.uploadOrderClaimPhoto as jest.Mock;
+    choosePhotos.mockResolvedValueOnce([
+      {
+        uri: 'file:///photo.webp',
+        name: 'photo.webp',
+        type: 'image/webp',
+      },
+    ]);
+    uploadOrderPhoto.mockResolvedValueOnce({path: 'staging/prof-1/order-1/photo-1.webp'});
     create.mockResolvedValueOnce({id: 'claim-2'} as any);
-    upload.mockResolvedValueOnce({} as any);
     const refresh = jest.fn().mockResolvedValue(undefined);
     const view = await screen(order, refresh);
 
@@ -155,8 +162,8 @@ describe('OrderCareSection', () => {
       'My shirt is missing',
     );
 
-    // Photos are optional - click Add photos (optional)
-    await fireEvent.press(view.getByText('Add photos (optional)'));
+    // Photos are required before submitting
+    await waitFor(() => expect(view.getByText('UPLOAD ISSUE PHOTOS (REQUIRED)')).toBeTruthy());
     await waitFor(() => expect(view.getByText('Choose from phone')).toBeTruthy());
     await fireEvent.press(view.getByText('Choose from phone'));
     await waitFor(() => expect(view.getByText('Pending photos: 1')).toBeTruthy());
@@ -164,14 +171,23 @@ describe('OrderCareSection', () => {
     // Submit claim
     await fireEvent.press(view.getByText('Submit Claim'));
     await waitFor(() =>
+      expect(uploadOrderPhoto).toHaveBeenCalledWith(
+        'token',
+        'order-1',
+        expect.objectContaining({name: 'photo.webp'}),
+      ),
+    );
+    await waitFor(() =>
       expect(create).toHaveBeenCalledWith(
         'token',
         'order-1',
         'missing_item',
         'My shirt is missing',
+        undefined,
+        undefined,
+        ['staging/prof-1/order-1/photo-1.webp'],
       ),
     );
-    await waitFor(() => expect(upload).toHaveBeenCalledWith('token', 'claim-2', expect.objectContaining({name: 'photo.webp'})));
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
 
     // When claims exist, Raise Claim is NOT shown and photo buttons are deferred

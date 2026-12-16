@@ -18,6 +18,15 @@ import {
 export class ClaimsController {
   constructor(private readonly claims: ClaimsService) {}
 
+  @Post('orders/:orderId/claims/photos/upload-url')
+  uploadOrderClaimPhoto(
+    @Req() req: any,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() body: CreateClaimPhotoUploadDto,
+  ) {
+    return this.claims.createOrderPhotoUpload(req.user.id, orderId, body.fileName);
+  }
+
   @Post('orders/:orderId/claims')
   create(
     @Req() req: any,

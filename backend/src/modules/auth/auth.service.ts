@@ -747,10 +747,11 @@ export class AuthService {
       user: {
         id: data.user.id,
         email: data.user.email,
-        phone: phone || null,
+        phone: profile.phone || phone || null,
       },
       profile: {
         ...profile,
+        phone: profile.phone || phone || null,
         email: data.user.email ?? (profile as any).email ?? null,
       },
     };
@@ -896,7 +897,14 @@ export class AuthService {
       }
     }
 
-    return { profile: { ...profile, email }, roles: roles || [] };
+    return {
+      profile: {
+        ...profile,
+        phone: (profile as any)?.phone ?? null,
+        email,
+      },
+      roles: roles || [],
+    };
   }
 
   getRealtimeConfig() {

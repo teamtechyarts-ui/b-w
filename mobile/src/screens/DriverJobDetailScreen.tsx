@@ -582,11 +582,6 @@ export default function DriverJobDetailScreen({
   const handleAddPickupPhoto = async (source: 'camera' | 'library') => {
     setPickupPhotoError('');
     setPickupPhotoNotice('');
-    const remaining = MAX_CONDITION_PHOTOS - pickupPhotos.length;
-    if (remaining <= 0) {
-      setPickupPhotoError(`At most ${MAX_CONDITION_PHOTOS} pickup photos are allowed.`);
-      return;
-    }
     try {
       const existingFingerprints = new Set(
         pickupPhotos
@@ -595,7 +590,7 @@ export default function DriverJobDetailScreen({
       );
       const result = await chooseConditionPhotos(
         source,
-        remaining,
+        undefined,
         existingFingerprints,
       );
       if (result.notice) {
@@ -605,10 +600,8 @@ export default function DriverJobDetailScreen({
         setPickupPhotoError(result.errors[0]);
       }
       if (result.photos.length > 0) {
-        const queued = result.photos.slice(0, remaining);
-        setPickupPhotos(prev =>
-          [...prev, ...queued].slice(0, MAX_CONDITION_PHOTOS),
-        );
+        const queued = result.photos;
+        setPickupPhotos(prev => [...prev, ...queued]);
         await runPickupPhotoBatchUpload(queued);
       }
     } catch (cause) {
@@ -1667,41 +1660,35 @@ export default function DriverJobDetailScreen({
                 {/* Mandatory Pickup Condition Photos */}
                 <View style={styles.pickupPhotoSection}>
                   <Text style={styles.otpInputLabel}>
-                    Pickup Condition Photos (Required · {pickupPhotos.length}/{MAX_CONDITION_PHOTOS})
+                    Pickup Condition Photos (Required · {pickupPhotos.length})
                   </Text>
                   <Text style={styles.bodyTextMuted}>
-                    Capture 1–5 photos showing the initial condition of the clothes collected.
+                    Capture 1 or more photos showing the initial condition of the clothes collected.
                   </Text>
-                  {pickupPhotos.length < MAX_CONDITION_PHOTOS ? (
-                    <View style={styles.pickupPhotoBtnRow}>
-                      <TouchableOpacity
-                        accessibilityRole="button"
-                        accessibilityLabel="Take pickup condition photo"
-                        disabled={busy || uploadingPickupPhotos}
-                        style={[
-                          styles.pickupPhotoBtn,
-                          (busy || uploadingPickupPhotos) && styles.btnDisabled,
-                        ]}
-                        onPress={() => handleAddPickupPhoto('camera')}>
-                        <Text style={styles.pickupPhotoBtnText}>Take Photo</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        accessibilityRole="button"
-                        accessibilityLabel="Choose pickup condition photo from gallery"
-                        disabled={busy || uploadingPickupPhotos}
-                        style={[
-                          styles.pickupPhotoBtn,
-                          (busy || uploadingPickupPhotos) && styles.btnDisabled,
-                        ]}
-                        onPress={() => handleAddPickupPhoto('library')}>
-                        <Text style={styles.pickupPhotoBtnText}>Choose Photo</Text>
-                      </TouchableOpacity>
-                    </View>
-                  ) : (
-                    <Text style={styles.bodyTextMuted}>
-                      Maximum {MAX_CONDITION_PHOTOS} photos attached.
-                    </Text>
-                  )}
+                  <View style={styles.pickupPhotoBtnRow}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Take pickup condition photo"
+                      disabled={busy || uploadingPickupPhotos}
+                      style={[
+                        styles.pickupPhotoBtn,
+                        (busy || uploadingPickupPhotos) && styles.btnDisabled,
+                      ]}
+                      onPress={() => handleAddPickupPhoto('camera')}>
+                      <Text style={styles.pickupPhotoBtnText}>Take Photo</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Choose pickup condition photo from gallery"
+                      disabled={busy || uploadingPickupPhotos}
+                      style={[
+                        styles.pickupPhotoBtn,
+                        (busy || uploadingPickupPhotos) && styles.btnDisabled,
+                      ]}
+                      onPress={() => handleAddPickupPhoto('library')}>
+                      <Text style={styles.pickupPhotoBtnText}>Choose Photo</Text>
+                    </TouchableOpacity>
+                  </View>
 
                   {uploadingPickupPhotos && pickupPhotoProgress ? (
                     <Text style={styles.pickupProgressText}>

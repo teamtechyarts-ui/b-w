@@ -131,7 +131,7 @@ describe('order review rewards summary', () => {
     expect(onContinue).not.toHaveBeenCalled();
   });
 
-  it('displays multi-photo progress, retry on failed upload, and hides picker at 5 photos', async () => {
+  it('displays multi-photo progress, retry on failed upload, and allows >5 photos without cap', async () => {
     const addr = {
       id: 'addr-1',
       label: 'Home',
@@ -204,13 +204,14 @@ describe('order review rewards summary', () => {
           {id: '3', uri: 'file://3.webp', name: '3.webp', type: 'image/webp', size: 1000, uploadStatus: 'uploaded'},
           {id: '4', uri: 'file://4.webp', name: '4.webp', type: 'image/webp', size: 1000, uploadStatus: 'uploaded'},
           {id: '5', uri: 'file://5.webp', name: '5.webp', type: 'image/webp', size: 1000, uploadStatus: 'uploaded'},
+          {id: '6', uri: 'file://6.webp', name: '6.webp', type: 'image/webp', size: 1000, uploadStatus: 'uploaded'},
         ]}
         onAddConditionPhoto={jest.fn()}
       />,
     );
 
-    expect(view.getByText('Maximum 5 photos attached.')).toBeTruthy();
-    expect(view.queryByLabelText('Choose garment photo from gallery')).toBeNull();
+    expect(view.getByText('ADD GARMENT PHOTOS (OPTIONAL) · 6')).toBeTruthy();
+    expect(view.getByLabelText('Choose garment photo from gallery')).toBeTruthy();
   });
 
   test('prompts OAuth users without a saved phone, validates 10-digit number, and saves before continuing', async () => {
@@ -411,5 +412,55 @@ describe('order review rewards summary', () => {
     expect(onPhoneSaved).toHaveBeenCalledWith('+919876543210');
     expect(onContinue).toHaveBeenCalledTimes(1);
     updatePhoneSpy.mockRestore();
+  });
+
+  test('hydrates +919686388363 from getCustomerProfile when customerPhone prop is stale null and hides phone prompt', async () => {
+    const profileApi = require('../services/profileApi');
+    const getProfileSpy = jest.spyOn(profileApi, 'getCustomerProfile').mockResolvedValue({
+      id: 'cust-1',
+      profiles: {id: 'user-1', full_name: 'Customer', phone: '+919686388363'},
+    });
+    const onPhoneSaved = jest.fn();
+    const sampleAddr = {
+      id: 'addr-1',
+      label: 'Home',
+      address_line1: '123 Main St',
+      address_line2: null,
+      city: 'Hyderabad',
+      state: 'Telangana',
+      postal_code: '500068',
+      latitude: null,
+      longitude: null,
+      is_default: true,
+    };
+
+    const view = await render(
+      <OrderReviewScreen
+        selectedAddress={sampleAddr}
+        pickupDateLabel="Tomorrow"
+        pickupSlotLabel="Morning"
+        cartItems={[]}
+        cartSubtotal={400}
+        accessToken="token"
+        coupon={null}
+        onCouponChange={jest.fn()}
+        loyaltyPoints={0}
+        onLoyaltyPointsChange={jest.fn()}
+        selectedPackage={null}
+        onPackageChange={jest.fn()}
+        onBack={jest.fn()}
+        onChangeAddress={jest.fn()}
+        onChangePickupTime={jest.fn()}
+        onContinueToPayment={jest.fn()}
+        customerPhone={null}
+        onPhoneSaved={onPhoneSaved}
+      />,
+    );
+
+    await waitFor(() => expect(onPhoneSaved).toHaveBeenCalledWith('+919686388363'));
+    await waitFor(() =>
+      expect(view.queryByText('CONTACT MOBILE NUMBER (REQUIRED FOR PICKUP & DELIVERY)')).toBeNull(),
+    );
+    getProfileSpy.mockRestore();
   });
 });

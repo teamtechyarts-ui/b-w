@@ -1,3 +1,4 @@
+import {Platform} from 'react-native';
 import {
   launchCamera,
   launchImageLibrary,
@@ -6,6 +7,10 @@ import {
 import {apiRequest} from './api';
 import {deviceReachableUploadUrl} from './claimsApi';
 import {compressClaimPhoto} from '../utils/imageCompression';
+import {
+  ensureNativeCameraPermission,
+  pickImagesFromWebInput,
+} from '../utils/cameraPicker';
 
 export const MAX_CONDITION_PHOTO_BYTES = 5 * 1024 * 1024;
 export const MAX_CONDITION_PHOTOS = 5;
@@ -114,6 +119,7 @@ async function prepareConditionPhotoAsset(
     name: rawName,
     type: normalizedType,
     size,
+    blob: (asset as any).blob,
     fingerprint,
     uploadStatus: 'pending',
   };
@@ -121,25 +127,53 @@ async function prepareConditionPhotoAsset(
 
 export async function chooseConditionPhotos(
   source: 'camera' | 'library',
-  remainingSlots = MAX_CONDITION_PHOTOS,
+  _remainingSlots?: number,
   existingFingerprints: Set<string> = new Set(),
 ): Promise<ChooseConditionPhotosResult> {
-  const safeLimit = Math.max(1, Math.min(MAX_CONDITION_PHOTOS, remainingSlots));
-  const options = {
-    mediaType: 'photo' as const,
-    maxWidth: 1280,
-    maxHeight: 1280,
-    quality: 0.8 as const,
-    selectionLimit: source === 'camera' ? 1 : safeLimit,
-    assetRepresentationMode: 'compatible' as const,
-  };
+  let assets: Asset[] = [];
 
-  const result =
-    source === 'camera'
-      ? await launchCamera(options)
-      : await launchImageLibrary(options);
+  if (Platform.OS === 'web') {
+    assets = await pickImagesFromWebInput(source, source === 'library');
+  } else {
+    if (source === 'camera') {
+      await ensureNativeCameraPermission();
+    }
+    const options = {
+      mediaType: 'photo' as const,
+      maxWidth: 1280,
+      maxHeight: 1280,
+      quality: 0.8 as const,
+      saveToPhotos: false,
+      selectionLimit: source === 'camera' ? 1 : 0,
+      assetRepresentationMode: 'compatible' as const,
+    };
 
-  if (result.didCancel || !result.assets || result.assets.length === 0) {
+    const result =
+      source === 'camera'
+        ? await launchCamera(options)
+        : await launchImageLibrary(options);
+
+    if (result.errorCode === 'camera_unavailable') {
+      throw new Error('Camera is unavailable on this device.');
+    }
+    if (result.errorCode === 'permission') {
+      throw new Error(
+        source === 'camera'
+          ? 'Camera permission was denied. Please allow camera access in Settings.'
+          : 'Photo library permission was denied. Please allow photo access in Settings.',
+      );
+    }
+    if (result.errorCode) {
+      throw new Error(result.errorMessage || 'Unable to capture or select photo.');
+    }
+
+    if (result.didCancel || !result.assets || result.assets.length === 0) {
+      return {photos: [], notice: null, errors: []};
+    }
+    assets = result.assets;
+  }
+
+  if (assets.length === 0) {
     return {photos: [], notice: null, errors: []};
   }
 
@@ -147,7 +181,7 @@ export async function chooseConditionPhotos(
   const uniqueAssets: Asset[] = [];
   let skippedDuplicates = 0;
 
-  for (const asset of result.assets) {
+  for (const asset of assets) {
     if (!asset?.uri) continue;
     const fp = buildAssetFingerprint(asset);
     if (fp && seen.has(fp)) {
@@ -159,18 +193,14 @@ export async function chooseConditionPhotos(
   }
 
   let notice: string | null = null;
-  let cappedAssets = uniqueAssets;
-  if (uniqueAssets.length > safeLimit) {
-    cappedAssets = uniqueAssets.slice(0, safeLimit);
-    notice = `Only the first ${safeLimit} photo${safeLimit === 1 ? '' : 's'} were added (maximum ${MAX_CONDITION_PHOTOS} photos per order).`;
-  } else if (skippedDuplicates > 0 && uniqueAssets.length === 0) {
+  if (skippedDuplicates > 0 && uniqueAssets.length === 0) {
     notice = 'Selected photo is already attached.';
   }
 
   const photos: PendingConditionPhoto[] = [];
   const errors: string[] = [];
 
-  for (const asset of cappedAssets) {
+  for (const asset of uniqueAssets) {
     try {
       const prepared = await prepareConditionPhotoAsset(asset);
       photos.push(prepared);

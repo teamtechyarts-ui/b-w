@@ -4,7 +4,7 @@ import { OrderConditionPhotoCleanupService } from './order-condition-photo-clean
 import { OtpService } from '../otp/otp.service';
 
 describe('OrderConditionPhotosService & Cleanup & Pickup Proof', () => {
-  it('generates checkout upload URLs and attaches up to 5 customer photos with 7-day expiry', async () => {
+  it('generates checkout upload URLs and attaches >5 customer photos with 7-day expiry', async () => {
     const createSignedUploadUrl = jest.fn().mockResolvedValue({
       data: { signedUrl: 'https://storage.local/upload', token: 'tok-1' },
       error: null,
@@ -44,11 +44,11 @@ describe('OrderConditionPhotosService & Cleanup & Pickup Proof', () => {
       service.attachCheckoutPhotos(
         'order-1',
         'prof-1',
-        Array.from({ length: 6 }, (_, i) => ({
-          storagePath: `staging/prof-1/${i}.jpg`,
+        Array.from({ length: 8 }, (_, i) => ({
+          storagePath: `staging/prof-1/00000000-0000-4000-8000-00000000000${i}.jpg`,
         })),
       ),
-    ).rejects.toThrow(BadRequestException);
+    ).resolves.toBeDefined();
   });
 
   it('refuses signed read URLs for expired photos after 7-day retention window', async () => {

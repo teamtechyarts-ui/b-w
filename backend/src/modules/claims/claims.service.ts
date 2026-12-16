@@ -182,7 +182,111 @@ export class ClaimsService {
     };
   }
 
+  private validateSafeClaimPhotoPath(
+    rawPath: string,
+    profileId: string,
+    orderId: string,
+  ): string {
+    const trimmed = String(rawPath ?? '').trim();
+    if (
+      !trimmed ||
+      trimmed.length > 1024 ||
+      trimmed.includes('..') ||
+      trimmed.includes('\\') ||
+      trimmed.startsWith('/') ||
+      /\s/.test(trimmed) ||
+      trimmed.includes('?') ||
+      trimmed.includes('#')
+    ) {
+      throw new BadRequestException('Invalid claim evidence photo path');
+    }
+    const validPattern =
+      /^(staging\/[0-9a-zA-Z_-]+\/[0-9a-zA-Z_-]+|[0-9a-zA-Z_-]+\/[0-9a-zA-Z_-]+)\/[0-9a-fA-F-]+\.(jpg|jpeg|png|webp)$/i;
+    const allowedPrefix =
+      trimmed.startsWith(`staging/${profileId}/${orderId}/`) ||
+      trimmed.startsWith(`${profileId}/`);
+    if (!validPattern.test(trimmed) || !allowedPrefix) {
+      throw new BadRequestException(
+        'Claim evidence photo path does not belong to this customer order',
+      );
+    }
+    return trimmed;
+  }
+
+  async createOrderPhotoUpload(
+    profileId: string,
+    orderId: string,
+    fileName: string,
+  ) {
+    const customerId = await this.requireOwnedOrder(profileId, orderId);
+    const { data: order } = await this.db()
+      .from('orders')
+      .select('id,current_status')
+      .eq('id', orderId)
+      .eq('customer_id', customerId)
+      .maybeSingle();
+
+    if (
+      order &&
+      !['delivered', 'claim_period_active', 'completed'].includes(
+        order.current_status,
+      )
+    ) {
+      throw new ConflictException(
+        `Claims are only available after delivery (order is ${order.current_status})`,
+      );
+    }
+
+    const extension = fileName.split('.').pop()?.toLowerCase() ?? '';
+    if (!['jpg', 'jpeg', 'png', 'webp'].includes(extension)) {
+      throw new BadRequestException(
+        'Claim photograph must be JPG, JPEG, PNG, or WEBP',
+      );
+    }
+
+    const path = `staging/${profileId}/${orderId}/${randomUUID()}.${extension}`;
+    const { data, error } = await this.db()
+      .storage.from('customer-claim-photos')
+      .createSignedUploadUrl(path);
+
+    if (error || !data) {
+      throw new BadRequestException(
+        error?.message ?? 'Unable to create claim photo upload URL',
+      );
+    }
+
+    return {
+      path,
+      signedUrl: data.signedUrl,
+      token: data.token,
+    };
+  }
+
   async create(profileId: string, orderId: string, dto: CreateCustomerClaimDto) {
+    if (!Array.isArray(dto.photoPaths) || dto.photoPaths.length < 1) {
+      throw new BadRequestException(
+        'Please attach at least one photo showing the issue to raise a claim',
+      );
+    }
+
+    const validatedPaths = dto.photoPaths.map(p =>
+      this.validateSafeClaimPhotoPath(p, profileId, orderId),
+    );
+
+    if (this.db()?.storage?.from) {
+      for (const path of validatedPaths) {
+        const storageBucket = this.db().storage.from('customer-claim-photos');
+        if (typeof storageBucket?.createSignedUrl === 'function') {
+          const check = await storageBucket.createSignedUrl(path, 60);
+          if (check?.error) {
+            throw new BadRequestException(
+              'Uploaded claim evidence photo not found in storage',
+            );
+          }
+        }
+      }
+    }
+
     const payout = this.normalizePayoutPreference(dto);
     let { data, error } = await this.db().rpc(
       'create_customer_order_claim_atomic',
@@ -217,6 +321,23 @@ export class ClaimsService {
         (data as any).payout_method = payout.payoutMethod;
         (data as any).payout_details = payout.payoutDetails;
       } catch {}
+    }
+
+    if ((data as any)?.id && validatedPaths.length > 0 && !(data as any)?.duplicate) {
+      const attachedPhotos: any[] = [];
+      for (const photoPath of validatedPaths) {
+        try {
+          const attached = await this.attachPhoto(profileId, (data as any).id, photoPath);
+          if (attached) attachedPhotos.push(attached);
+        } catch (photoErr) {
+          console.warn('[CLAIM_PHOTO_ATTACH_WARNING]', photoErr);
+        }
+      }
+      if (attachedPhotos.length > 0) {
+        (data as any).customer_claim_photos = await this.attachSignedUrlsToPhotos(
+          attachedPhotos,
+        );
+      }
     }
 
     try {

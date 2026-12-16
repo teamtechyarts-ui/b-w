@@ -1,6 +1,7 @@
 import React, {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import CouponSection from '../components/CouponSection';
@@ -10,7 +11,7 @@ import type {CustomerPackage} from '../services/packagesApi';
 import {packageDiscount} from '../utils/packagePricing';
 import type {CouponResult} from '../services/growthApi';
 import {ServiceabilityResponse, checkOrderServiceability} from '../services/ordersApi';
-import {updateCustomerPhone, validateIndianPhone} from '../services/profileApi';
+import {updateCustomerPhone, validateIndianPhone, getCustomerProfile} from '../services/profileApi';
 import {
   MAX_CONDITION_PHOTOS,
   type PendingConditionPhoto,
@@ -126,6 +127,31 @@ export default function OrderReviewScreen({
   const [autoFilledFromProfile, setAutoFilledFromProfile] = useState(Boolean(initialAutoPhone));
   const [phoneError, setPhoneError] = useState('');
   const [savingPhone, setSavingPhone] = useState(false);
+  const [hydratedProfilePhone, setHydratedProfilePhone] = useState<string | null>(null);
+  const onPhoneSavedRef = useRef(onPhoneSaved);
+  onPhoneSavedRef.current = onPhoneSaved;
+
+  useEffect(() => {
+    let active = true;
+    if (customerPhone?.trim() || !accessToken) {
+      return;
+    }
+    if (typeof getCustomerProfile !== 'function') {
+      return;
+    }
+    Promise.resolve(getCustomerProfile(accessToken))
+      .then(res => {
+        const freshPhone = res?.profiles?.phone?.trim();
+        if (active && freshPhone) {
+          setHydratedProfilePhone(freshPhone);
+          onPhoneSavedRef.current?.(freshPhone);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [accessToken, customerPhone]);
 
   useEffect(() => {
     if (hasManualPhoneEdit) return;
@@ -204,7 +230,8 @@ export default function OrderReviewScreen({
     ],
   );
 
-  const requiresContactPhone = !customerPhone?.trim();
+  const effectiveSavedPhone = customerPhone?.trim() || hydratedProfilePhone || '';
+  const requiresContactPhone = !effectiveSavedPhone;
 
   const handleContinuePress = async () => {
     if (!requiresContactPhone) {
@@ -427,43 +454,37 @@ export default function OrderReviewScreen({
             <>
               <View style={styles.sectionHeaderRow}>
                 <Text style={styles.sectionTitle}>
-                  ADD GARMENT PHOTOS (OPTIONAL) · {conditionPhotos.length}/{MAX_CONDITION_PHOTOS}
+                  ADD GARMENT PHOTOS (OPTIONAL) · {conditionPhotos.length}
                 </Text>
               </View>
               <View style={styles.reviewCard}>
                 <Text style={styles.photoHelperText}>
                   Show stains, tears, delicate fabric issues, or special care instructions for our driver and facility team.
                 </Text>
-                {conditionPhotos.length < MAX_CONDITION_PHOTOS ? (
-                  <View style={styles.photoActionRow}>
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityLabel="Take garment photo"
-                      disabled={uploadingConditionPhotos}
-                      style={[
-                        styles.photoPickerBtn,
-                        uploadingConditionPhotos && styles.photoPickerBtnDisabled,
-                      ]}
-                      onPress={() => onAddConditionPhoto('camera')}>
-                      <Text style={styles.photoPickerBtnText}>Take Photo</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityLabel="Choose garment photo from gallery"
-                      disabled={uploadingConditionPhotos}
-                      style={[
-                        styles.photoPickerBtn,
-                        uploadingConditionPhotos && styles.photoPickerBtnDisabled,
-                      ]}
-                      onPress={() => onAddConditionPhoto('library')}>
-                      <Text style={styles.photoPickerBtnText}>Choose from Gallery</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <Text style={styles.photoMaxNoticeText}>
-                    Maximum {MAX_CONDITION_PHOTOS} photos attached.
-                  </Text>
-                )}
+                <View style={styles.photoActionRow}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Take garment photo"
+                    disabled={uploadingConditionPhotos}
+                    style={[
+                      styles.photoPickerBtn,
+                      uploadingConditionPhotos && styles.photoPickerBtnDisabled,
+                    ]}
+                    onPress={() => onAddConditionPhoto('camera')}>
+                    <Text style={styles.photoPickerBtnText}>Take Photo</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Choose garment photo from gallery"
+                    disabled={uploadingConditionPhotos}
+                    style={[
+                      styles.photoPickerBtn,
+                      uploadingConditionPhotos && styles.photoPickerBtnDisabled,
+                    ]}
+                    onPress={() => onAddConditionPhoto('library')}>
+                    <Text style={styles.photoPickerBtnText}>Choose from Gallery</Text>
+                  </TouchableOpacity>
+                </View>
 
                 {uploadingConditionPhotos && conditionPhotoProgress ? (
                   <Text style={styles.photoProgressText}>

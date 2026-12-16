@@ -40,9 +40,13 @@ export class CustomersService {
       }
     }
 
+    const profilePhone = (data as any)?.profiles?.phone ?? null;
     return {
       ...data,
-      profiles: data.profiles ? { ...data.profiles, email } : data.profiles,
+      phone: profilePhone,
+      profiles: data.profiles
+        ? { ...data.profiles, phone: profilePhone, email }
+        : data.profiles,
     };
   }
 

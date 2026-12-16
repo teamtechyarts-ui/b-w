@@ -1502,19 +1502,7 @@ export class LogisticsService {
         }
 
         await Promise.allSettled(broadcasts);
-
-        const customerProfileId = (order as any)?.customers?.profile_id || order?.customer_id;
-        if (customerProfileId && typeof (this.supabase as any)?.createAndBroadcastNotification === "function") {
-          await (this.supabase as any).createAndBroadcastNotification({
-            profileId: customerProfileId,
-            orderId: committed.orderId,
-            notificationType: "order_in_transit_to_facility",
-            title: "Garments En Route to Facility",
-            body: `Your picked up garments for order #${order?.order_number || ""} are on the way to our cleaning facility.`,
-            data: { orderId: committed.orderId, status: committed.orderStatus },
-            channels: [`customer:${customerProfileId}`, `order:${committed.orderId}`],
-          });
-        }
+        // Customer-facing notifications are suppressed for facility transit updates.
       }
     } catch {
       // Safe catch

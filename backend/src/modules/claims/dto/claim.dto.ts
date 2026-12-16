@@ -1,4 +1,4 @@
-import { IsIn, IsObject, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { ArrayMinSize, IsArray, IsIn, IsObject, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 
 export class CreateCustomerClaimDto {
   @IsUUID()
@@ -14,6 +14,11 @@ export class CreateCustomerClaimDto {
   @IsOptional()
   @IsUUID()
   orderItemId?: string;
+
+  @IsArray({ message: 'Please attach at least one photo showing the issue to raise a claim' })
+  @ArrayMinSize(1, { message: 'Please attach at least one photo showing the issue to raise a claim' })
+  @IsString({ each: true })
+  photoPaths!: string[];
 
   @IsOptional()
   @IsIn(['upi', 'bank_transfer'])

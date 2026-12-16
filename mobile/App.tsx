@@ -10,6 +10,7 @@ import {useNotificationBadge} from './src/hooks/useNotificationBadge';
 import {assertSafeMobileConfiguration} from './src/config/environment';
 import {clearOrderAttempt, loadOrderAttempt, saveOrderAttempt} from './src/services/orderAttemptStorage';
 import {updateStoredProfile} from './src/services/sessionManager';
+import {getCustomerProfile} from './src/services/profileApi';
 
 import {
   ActivityIndicator,
@@ -265,8 +266,27 @@ export default function App() {
       syncDeviceToken(accessToken, (profile as any).id, role).catch(err => {
         console.warn('[syncDeviceToken] failed:', err);
       });
+      if (role === 'customer' && !(profile as any)?.phone) {
+        getCustomerProfile(accessToken)
+          .then(res => {
+            const freshPhone = res?.profiles?.phone ?? null;
+            const freshName = res?.profiles?.full_name ?? null;
+            if (freshPhone || freshName) {
+              setProfile((current: any) => {
+                const next = {
+                  ...(current ?? {}),
+                  ...(freshPhone ? {phone: freshPhone} : {}),
+                  ...(freshName && !current?.full_name ? {full_name: freshName} : {}),
+                };
+                void updateStoredProfile(next);
+                return next;
+              });
+            }
+          })
+          .catch(() => {});
+      }
     }
-  }, [authenticated, accessToken, (profile as any)?.id]);
+  }, [authenticated, accessToken, (profile as any)?.id, (profile as any)?.phone]);
 
 
   /*
@@ -343,13 +363,6 @@ export default function App() {
   ) => {
     setCheckoutConditionPhotoError('');
     setCheckoutConditionPhotoNotice('');
-    const remaining = MAX_CONDITION_PHOTOS - checkoutConditionPhotos.length;
-    if (remaining <= 0) {
-      setCheckoutConditionPhotoError(
-        `You can attach up to ${MAX_CONDITION_PHOTOS} garment photos.`,
-      );
-      return;
-    }
     try {
       const existingFingerprints = new Set(
         checkoutConditionPhotos
@@ -358,7 +371,7 @@ export default function App() {
       );
       const result = await chooseConditionPhotos(
         source,
-        remaining,
+        undefined,
         existingFingerprints,
       );
       if (result.notice) {
@@ -368,10 +381,8 @@ export default function App() {
         setCheckoutConditionPhotoError(result.errors[0]);
       }
       if (result.photos.length > 0) {
-        const queued = result.photos.slice(0, remaining);
-        setCheckoutConditionPhotos(prev =>
-          [...prev, ...queued].slice(0, MAX_CONDITION_PHOTOS),
-        );
+        const queued = result.photos;
+        setCheckoutConditionPhotos(prev => [...prev, ...queued]);
         await runCheckoutPhotoBatchUpload(queued);
       }
     } catch (err: any) {
@@ -1754,9 +1765,16 @@ const useSelectedLocation =
                 onBack={goBack}
                 onAddresses={() => navigationRef.isReady() && navigationRef.navigate('Addresses', {mode: 'manage'})}
                 onLogout={logout}
-                onProfileUpdated={updatedName => {
+                onProfileUpdated={updated => {
+                  const patch =
+                    typeof updated === 'string'
+                      ? {full_name: updated}
+                      : {
+                          ...(updated.fullName !== undefined ? {full_name: updated.fullName} : {}),
+                          ...(updated.phone !== undefined ? {phone: updated.phone} : {}),
+                        };
                   setProfile((current: any) => {
-                    const next = current ? {...current, full_name: updatedName} : {full_name: updatedName};
+                    const next = current ? {...current, ...patch} : patch;
                     void updateStoredProfile(next);
                     return next;
                   });

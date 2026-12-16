@@ -92,4 +92,37 @@ describe('CustomersService deleteAccount', () => {
     expect(invalidateAuthSpy).toHaveBeenCalledWith('user-1');
     expect(invalidateCustomerSpy).toHaveBeenCalledWith('user-1');
   });
+
+  it('returns public.profiles.phone in GET /customers/me even when auth.users.phone is empty for OAuth users', async () => {
+    const { CustomersService } = require('./customers.service');
+    const eq = jest.fn().mockReturnValue({
+      maybeSingle: jest.fn().mockResolvedValue({
+        data: {
+          id: 'cust-1',
+          profile_id: 'user-1',
+          profiles: { id: 'user-1', full_name: 'Google User', phone: '+919876543210' },
+        },
+        error: null,
+      }),
+    });
+    const service = new CustomersService({
+      admin: {
+        from: jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({ eq }),
+        }),
+        auth: {
+          admin: {
+            getUserById: jest.fn().mockResolvedValue({
+              data: { user: { id: 'user-1', email: 'oauth@example.com', phone: '' } },
+            }),
+          },
+        },
+      },
+    } as any);
+
+    const me = await service.me('user-1');
+    expect(me.phone).toBe('+919876543210');
+    expect(me.profiles.phone).toBe('+919876543210');
+    expect(me.profiles.email).toBe('oauth@example.com');
+  });
 });

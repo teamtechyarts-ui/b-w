@@ -974,5 +974,36 @@ describe("FacilityService sequence", () => {
       service.qualityCheck("profile-1", "order-1", true, "All good"),
     ).rejects.toThrow("Confirm current-cycle final packing before quality check approval");
   });
+
+  it("suppresses customer-facing notifications for facility intake, processing, and ready-for-delivery updates", async () => {
+    const createAndBroadcastNotification = jest.fn();
+    const broadcastEvent = jest.fn().mockResolvedValue(true);
+    const from = jest.fn((table: string) => {
+      if (table === "orders") {
+        return readable({
+          id: "order-1",
+          order_number: "BW-101",
+          facility_id: "facility-1",
+          customer_id: "cust-1",
+          current_status: "processing",
+          customers: { profile_id: "prof-cust-1" },
+        });
+      }
+      return readable(null);
+    });
+
+    const service = new FacilityService({
+      admin: { from },
+      broadcastEvent,
+      createAndBroadcastNotification,
+    } as any);
+
+    await (service as any).broadcastFacilityEvent("facility-1", "order-1", "FACILITY_INTAKE");
+    await (service as any).broadcastFacilityEvent("facility-1", "order-1", "PROCESSING_STAGE_STARTED", { stage: "washing" });
+    await (service as any).triggerDeliveryAssignment("order-1");
+
+    expect(broadcastEvent).toHaveBeenCalled();
+    expect(createAndBroadcastNotification).not.toHaveBeenCalled();
+  });
 });
 

@@ -12,7 +12,9 @@ type Props = {
   onBack: () => void;
   onAddresses: () => void;
   onLogout: () => Promise<void>;
-  onProfileUpdated?: (name: string) => void;
+  onProfileUpdated?: (
+    updated: string | {fullName?: string; phone?: string | null},
+  ) => void;
 };
 
 export default function ProfileScreen({accessToken, fallbackEmail, fallbackName, onBack, onAddresses, onLogout, onProfileUpdated}: Props) {
@@ -28,6 +30,8 @@ export default function ProfileScreen({accessToken, fallbackEmail, fallbackName,
   const requestSeqRef = useRef(0);
   const recordRef = useRef<CustomerRecord | null>(null);
   recordRef.current = record;
+  const onProfileUpdatedRef = useRef(onProfileUpdated);
+  onProfileUpdatedRef.current = onProfileUpdated;
 
   const load = useCallback(async (isRefresh = false) => {
     const seq = ++requestSeqRef.current;
@@ -39,6 +43,12 @@ export default function ProfileScreen({accessToken, fallbackEmail, fallbackName,
       if (seq === requestSeqRef.current) {
         setRecord(result);
         setName(result.profiles?.full_name ?? fallbackName ?? '');
+        if (result.profiles?.phone) {
+          onProfileUpdatedRef.current?.({
+            fullName: result.profiles?.full_name ?? undefined,
+            phone: result.profiles.phone,
+          });
+        }
       }
     } catch (cause) {
       if (seq === requestSeqRef.current) {
@@ -67,7 +77,10 @@ export default function ProfileScreen({accessToken, fallbackEmail, fallbackName,
     try {
       const updated = await updateCustomerName(accessToken, name);
       setRecord(current => current ? {...current, profiles: {...current.profiles, ...updated}} : current);
-      onProfileUpdated?.(name);
+      onProfileUpdated?.({
+        fullName: name,
+        phone: (updated as any)?.phone ?? recordRef.current?.profiles?.phone ?? null,
+      });
       setSuccess('Profile saved.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to save profile.');

@@ -14,11 +14,13 @@ import {cancelOrder, canCancelOrder} from '../services/ordersApi';
 import {
   canRaiseClaim,
   chooseClaimPhoto,
+  chooseClaimPhotos,
   CLAIM_TYPES,
   createClaim,
   deviceReachableUploadUrl,
   getOrderClaims,
   uploadClaimPhoto,
+  uploadOrderClaimPhoto,
   type ClaimPhoto,
   type ClaimType,
   type CustomerClaim,
@@ -161,13 +163,13 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
       setCancelReason('');
     }, 'Order cancelled.');
 
-  // Photo picker for new claim (staged locally)
+  // Photo picker for new claim (staged locally, unlimited multi-select)
   const pickPhotoForNewClaim = async (source: 'library' | 'camera') => {
     setNewClaimPhotoError(null);
     try {
-      const selected = await chooseClaimPhoto(source);
-      if (!selected) return; // User cancelled
-      setNewClaimPendingPhotos(prev => [...prev, selected]);
+      const selected = await chooseClaimPhotos(source, 0);
+      if (!selected || selected.length === 0) return; // User cancelled
+      setNewClaimPendingPhotos(prev => [...prev, ...selected]);
     } catch (err: any) {
       const raw = message(err);
       const friendly = raw.includes('Failed to fetch') ? 'Photo selection failed. Please try again.' : raw;
@@ -213,6 +215,37 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
       }
     }
 
+    if (newClaimPendingPhotos.length < 1) {
+      setBusy(false);
+      setNewClaimPhotoError('Please attach at least one photo showing the issue to raise a claim.');
+      return;
+    }
+
+    const pending = [...newClaimPendingPhotos];
+    const uploadedPaths: string[] = [];
+    const failedPhotos: ClaimPhoto[] = [];
+    let lastUploadError = '';
+
+    setUploadingPhoto(true);
+    for (const p of pending) {
+      try {
+        const res = await uploadOrderClaimPhoto(accessToken, order.id, p);
+        uploadedPaths.push(res.path);
+      } catch (uploadErr) {
+        lastUploadError = message(uploadErr);
+        failedPhotos.push(p);
+      }
+    }
+    setUploadingPhoto(false);
+
+    if (uploadedPaths.length < 1) {
+      setBusy(false);
+      setNewClaimPhotoError(
+        lastUploadError || 'Please attach at least one photo showing the issue to raise a claim.',
+      );
+      return;
+    }
+
     let createdClaim: CustomerClaim | null = null;
     try {
       const payoutPreference =
@@ -228,39 +261,19 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
               },
             }
           : undefined;
-      createdClaim = payoutPreference
-        ? await createClaim(
-            accessToken,
-            order.id,
-            claimType,
-            description,
-            undefined,
-            payoutPreference,
-          )
-        : await createClaim(accessToken, order.id, claimType, description);
+      createdClaim = await createClaim(
+        accessToken,
+        order.id,
+        claimType,
+        description,
+        undefined,
+        payoutPreference,
+        uploadedPaths,
+      );
     } catch (error) {
       setBusy(false);
       setActionError(message(error));
       return;
-    }
-
-    const pending = [...newClaimPendingPhotos];
-    const failedPhotos: ClaimPhoto[] = [];
-    let uploadedCount = 0;
-    let lastUploadError = '';
-
-    if (createdClaim && pending.length > 0) {
-      setUploadingPhoto(true);
-      for (const p of pending) {
-        try {
-          await uploadClaimPhoto(accessToken, createdClaim.id, p);
-          uploadedCount++;
-        } catch (uploadErr) {
-          lastUploadError = message(uploadErr);
-          failedPhotos.push(p);
-        }
-      }
-      setUploadingPhoto(false);
     }
 
     setShowClaim(false);
@@ -276,10 +289,10 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
 
     if (failedPhotos.length > 0) {
       setActionError(
-        `Claim submitted, but ${failedPhotos.length} photo(s) could not be attached: ${lastUploadError}. You can retry adding photos to your submitted claim.`,
+        `Claim submitted, but ${failedPhotos.length} photo(s) could not be attached: ${lastUploadError}.`,
       );
     } else {
-      setSuccess(uploadedCount > 0 ? 'Claim submitted with photos.' : 'Claim submitted.');
+      setSuccess('Claim submitted with evidence photos.');
     }
 
     await onActionComplete();
@@ -781,53 +794,40 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
                     </View>
                   ) : null}
 
-                  {/* New Claim Photos (Optional) */}
+                  {/* New Claim Photos (Required) */}
                   <View style={styles.newClaimPhotoSection}>
                     <View style={styles.photoHeaderRow}>
-                      <Text style={styles.photoSectionTitle}>CLAIM PHOTOS (OPTIONAL)</Text>
+                      <Text style={styles.photoSectionTitle}>UPLOAD ISSUE PHOTOS (REQUIRED)</Text>
                       {newClaimPendingPhotos.length > 0 ? (
                         <Text style={styles.photoCountBadge}>
-                          Pending: {newClaimPendingPhotos.length}
+                          Attached: {newClaimPendingPhotos.length}
                         </Text>
                       ) : null}
                     </View>
                     <Text style={styles.photoSectionSubtitle}>
-                      Add photos of the issue to support your claim.
+                      Attach at least one photo showing the issue to raise a claim.
                     </Text>
 
-                    {!showNewClaimAddPhotos && newClaimPendingPhotos.length === 0 ? (
-                      <TouchableOpacity
-                        accessibilityRole="button"
-                        style={styles.addPhotosSecondaryBtn}
-                        onPress={() => setShowNewClaimAddPhotos(true)}>
-                        <Text style={styles.addPhotosSecondaryBtnText}>Add photos (optional)</Text>
-                      </TouchableOpacity>
-                    ) : newClaimPendingPhotos.length === 0 ? (
-                      <View style={styles.pickerChooserBox}>
-                        <View style={styles.claimActionRow}>
-                          <TouchableOpacity
-                            accessibilityRole="button"
-                            disabled={busy}
-                            style={styles.actionBtn}
-                            onPress={() => pickPhotoForNewClaim('camera')}>
-                            <Text style={styles.actionBtnText}>Take photo</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            accessibilityRole="button"
-                            disabled={busy}
-                            style={styles.actionBtnSecondary}
-                            onPress={() => pickPhotoForNewClaim('library')}>
-                            <Text style={styles.actionBtnTextSecondary}>Choose from phone</Text>
-                          </TouchableOpacity>
-                        </View>
+                    <View style={styles.pickerChooserBox}>
+                      <View style={styles.claimActionRow}>
                         <TouchableOpacity
                           accessibilityRole="button"
-                          style={styles.cancelLinkBtn}
-                          onPress={() => setShowNewClaimAddPhotos(false)}>
-                          <Text style={styles.cancelLinkText}>Cancel</Text>
+                          disabled={busy || uploadingPhoto}
+                          style={styles.actionBtn}
+                          onPress={() => pickPhotoForNewClaim('camera')}>
+                          <Text style={styles.actionBtnText}>Take photo</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          disabled={busy || uploadingPhoto}
+                          style={styles.actionBtnSecondary}
+                          onPress={() => pickPhotoForNewClaim('library')}>
+                          <Text style={styles.actionBtnTextSecondary}>Choose from phone</Text>
                         </TouchableOpacity>
                       </View>
-                    ) : (
+                    </View>
+
+                    {newClaimPendingPhotos.length > 0 ? (
                       <View style={styles.stagedPhotosBox}>
                         <Text style={styles.pendingPhotosHeader}>
                           Pending photos: {newClaimPendingPhotos.length}
@@ -873,7 +873,7 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
                           </TouchableOpacity>
                         </View>
                       </View>
-                    )}
+                    ) : null}
 
                     {newClaimPhotoError ? (
                       <View style={styles.inlineErrorBox}>
@@ -884,8 +884,11 @@ export default function OrderCareSection({accessToken, order, refreshKey, onActi
 
                   <TouchableOpacity
                     accessibilityRole="button"
-                    style={[styles.raiseClaimBtn, busy && styles.btnDisabled]}
-                    disabled={busy}
+                    style={[
+                      styles.raiseClaimBtn,
+                      (busy || uploadingPhoto || newClaimPendingPhotos.length === 0) && styles.btnDisabled,
+                    ]}
+                    disabled={busy || uploadingPhoto || newClaimPendingPhotos.length === 0}
                     onPress={submitNewClaim}>
                     {busy ? (
                       <ActivityIndicator size="small" color="#FFFFFF" />

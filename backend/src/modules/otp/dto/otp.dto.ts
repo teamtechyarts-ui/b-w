@@ -1,5 +1,4 @@
 import {
-  ArrayMaxSize,
   IsArray,
   IsIn,
   IsOptional,
@@ -19,7 +18,6 @@ export class VerifyOrderOtpDto extends CreateOrderOtpDto {
 
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(5)
   @IsString({ each: true })
   photoPaths?: string[];
 

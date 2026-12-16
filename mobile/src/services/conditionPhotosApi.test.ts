@@ -20,25 +20,23 @@ describe('conditionPhotosApi multi-select & batch upload', () => {
     jest.clearAllMocks();
   });
 
-  it('passes remainingSlots as selectionLimit and returns multiple deduplicated photos with cap notice', async () => {
+  it('passes selectionLimit: 0 for unlimited gallery multi-select and returns >5 photos without cap', async () => {
     (launchImageLibrary as jest.Mock).mockResolvedValueOnce({
-      assets: [
-        {uri: 'file://1.jpg', fileName: '1.jpg', fileSize: 1000, type: 'image/jpeg'},
-        {uri: 'file://2.jpg', fileName: '2.jpg', fileSize: 2000, type: 'image/jpeg'},
-        {uri: 'file://3.jpg', fileName: '3.jpg', fileSize: 3000, type: 'image/jpeg'},
-        {uri: 'file://4.jpg', fileName: '4.jpg', fileSize: 4000, type: 'image/jpeg'},
-      ],
+      assets: Array.from({length: 8}, (_, i) => ({
+        uri: `file://${i + 1}.jpg`,
+        fileName: `${i + 1}.jpg`,
+        fileSize: 1000 + i,
+        type: 'image/jpeg',
+      })),
     });
 
-    const result = await chooseConditionPhotos('library', 3);
+    const result = await chooseConditionPhotos('library');
 
     expect(launchImageLibrary).toHaveBeenCalledWith(
-      expect.objectContaining({selectionLimit: 3}),
+      expect.objectContaining({selectionLimit: 0}),
     );
-    expect(result.photos).toHaveLength(3);
-    expect(result.notice).toBe(
-      `Only the first 3 photos were added (maximum ${MAX_CONDITION_PHOTOS} photos per order).`,
-    );
+    expect(result.photos).toHaveLength(8);
+    expect(result.notice).toBeNull();
   });
 
   it('skips duplicate assets matching existing fingerprints', async () => {
@@ -93,5 +91,75 @@ describe('conditionPhotosApi multi-select & batch upload', () => {
       completed: 3,
       total: 3,
     });
+  });
+
+  it('supports Take Photo on Android (with PermissionsAndroid check) and Web (via input capture=environment)', async () => {
+    const {PermissionsAndroid, Platform} = require('react-native');
+    const {launchCamera} = require('react-native-image-picker');
+    const {chooseClaimPhotos} = require('./claimsApi');
+
+    const origOS = Platform.OS;
+    Platform.OS = 'android';
+    const checkSpy = jest
+      .spyOn(PermissionsAndroid, 'check')
+      .mockResolvedValue(false);
+    const permSpy = jest
+      .spyOn(PermissionsAndroid, 'request')
+      .mockResolvedValueOnce(PermissionsAndroid.RESULTS.GRANTED);
+    (launchCamera as jest.Mock).mockResolvedValueOnce({
+      assets: [{uri: 'file://cam.jpg', fileName: 'cam.jpg', fileSize: 1200, type: 'image/jpeg'}],
+    });
+
+    const androidPhotos = await chooseConditionPhotos('camera');
+    expect(permSpy).toHaveBeenCalledWith(
+      PermissionsAndroid.PERMISSIONS.CAMERA,
+      expect.any(Object),
+    );
+    expect(androidPhotos.photos).toHaveLength(1);
+
+    // Surface camera errors visibly instead of returning silently
+    permSpy.mockResolvedValueOnce(PermissionsAndroid.RESULTS.GRANTED);
+    (launchCamera as jest.Mock).mockResolvedValueOnce({
+      errorCode: 'camera_unavailable',
+    });
+    await expect(chooseClaimPhotos('camera')).rejects.toThrow(
+      'Camera access is required to take a claim photo.',
+    );
+
+    // Web camera fallback via <input type="file" capture="environment">
+    Platform.OS = 'web';
+    const createdInputs: any[] = [];
+    const origDoc = (globalThis as any).document;
+    const origUrl = (globalThis as any).URL;
+    (globalThis as any).URL = {createObjectURL: jest.fn(() => 'blob:web-cam-1')};
+    (globalThis as any).document = {
+      body: {appendChild: jest.fn()},
+      createElement: jest.fn(() => {
+        const input: any = {
+          style: {},
+          setAttribute: jest.fn(),
+          click: () => {
+            input.files = [{name: 'web-cam.jpg', type: 'image/jpeg', size: 2048}];
+            input.onchange?.();
+          },
+        };
+        createdInputs.push(input);
+        return input;
+      }),
+    };
+
+    const webCondition = await chooseConditionPhotos('camera');
+    expect(createdInputs[0].capture).toBe('environment');
+    expect(webCondition.photos).toHaveLength(1);
+
+    const webClaim = await chooseClaimPhotos('camera');
+    expect(createdInputs[1].capture).toBe('environment');
+    expect(webClaim).toHaveLength(1);
+
+    (globalThis as any).document = origDoc;
+    (globalThis as any).URL = origUrl;
+    Platform.OS = origOS;
+    checkSpy.mockRestore();
+    permSpy.mockRestore();
   });
 });
