@@ -424,4 +424,133 @@ describe('DriverDashboardScreen - Availability & Dispatch', () => {
       expect(view.getByText('Handed over 5 order(s) to facility.')).toBeTruthy();
     });
   });
+
+  test('12. shows customer name, phone, and Call Customer button on pre-accept assigned pickup card', async () => {
+    const {Linking} = require('react-native');
+    const openUrlSpy = jest.spyOn(Linking, 'openURL').mockResolvedValueOnce(undefined);
+
+    loadDashboard.mockResolvedValueOnce({
+      date: '2026-12-16',
+      summary: {
+        pickups: 1,
+        deliveries: 0,
+        pickedUpCount: 0,
+        pendingPickupCount: 1,
+        readyForBulkHandover: false,
+        pending: 1,
+        inProgress: 0,
+        completed: 0,
+      },
+      availablePickups: [],
+      availableDeliveries: [],
+      pickups: [
+        {
+          id: 'asg-pre-1',
+          orderId: 'ord-pre-1',
+          orderNumber: 'BW-PRE-1',
+          type: 'pickup',
+          assignmentStatus: 'assigned',
+          orderStatus: 'assigned',
+          assignedAt: '2026-12-16T06:00:00.000Z',
+          acceptedAt: null,
+          completedAt: null,
+          pickupScheduledAt: '2026-12-16T07:00:00.000Z',
+          pickupSlotLabel: 'Morning',
+          address: {
+            label: 'Home',
+            address_line1: '101 Main St',
+            address_line2: null,
+            city: 'Hyderabad',
+            state: 'Telangana',
+            postal_code: '500068',
+          },
+          facility: { name: 'hythnagar', address: 'haythnagar', latitude: null, longitude: null },
+          customerName: 'Asha Rao',
+          customerPhone: '+919686388363',
+        },
+      ],
+      deliveries: [],
+    });
+
+    const view = await render(
+      <DriverDashboardScreen
+        accessToken="token-123"
+        onJob={jest.fn()}
+        onNotifications={jest.fn()}
+        onProfile={jest.fn()}
+        onLogout={jest.fn()}
+      />,
+    );
+
+    await waitFor(() => expect(view.getByText('Customer: Asha Rao')).toBeTruthy());
+    expect(view.getByText('+919686388363')).toBeTruthy();
+
+    await fireEvent.press(view.getByLabelText('Call Asha Rao'));
+    expect(openUrlSpy).toHaveBeenCalledWith('tel:+919686388363');
+    openUrlSpy.mockRestore();
+  });
+
+  test('13. Available Pickups card renders customer name and clickable phone number that opens dialer without claiming job', async () => {
+    const {Linking} = require('react-native');
+    const openUrlSpy = jest.spyOn(Linking, 'openURL').mockResolvedValueOnce(undefined);
+
+    loadDashboard.mockResolvedValueOnce({
+      date: '2026-12-16',
+      summary: {
+        pickups: 0,
+        deliveries: 0,
+        availablePickups: 1,
+        availableDeliveries: 0,
+        pending: 0,
+        inProgress: 0,
+        completed: 0,
+      },
+      availablePickups: [
+        {
+          id: 'ord-open-1',
+          orderId: 'ord-open-1',
+          orderNumber: 'BW-OPEN-1',
+          type: 'pickup',
+          assignmentStatus: 'available',
+          orderStatus: 'confirmed',
+          assignedAt: '2026-12-16T06:00:00.000Z',
+          acceptedAt: null,
+          completedAt: null,
+          pickupScheduledAt: '2026-12-16T08:00:00.000Z',
+          pickupSlotLabel: 'Morning',
+          address: {
+            label: 'Home',
+            address_line1: '22 Rd',
+            address_line2: null,
+            city: 'Hyd',
+            state: 'TS',
+            postal_code: '500068',
+          },
+          facility: { name: 'hythnagar', address: 'haythnagar', latitude: null, longitude: null },
+          customerName: 'Ravi Kumar',
+          customerPhone: '+919876501234',
+        },
+      ],
+      availableDeliveries: [],
+      pickups: [],
+      deliveries: [],
+    });
+
+    const view = await render(
+      <DriverDashboardScreen
+        accessToken="token-123"
+        onJob={jest.fn()}
+        onNotifications={jest.fn()}
+        onProfile={jest.fn()}
+        onLogout={jest.fn()}
+      />,
+    );
+
+    await waitFor(() => expect(view.getByText('Customer: Ravi Kumar')).toBeTruthy());
+    expect(view.getByText('+919876501234')).toBeTruthy();
+
+    await fireEvent.press(view.getByText('+919876501234'));
+    expect(openUrlSpy).toHaveBeenCalledWith('tel:+919876501234');
+    openUrlSpy.mockRestore();
+  });
 });

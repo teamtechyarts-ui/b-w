@@ -1276,20 +1276,24 @@ export default function DriverJobDetailScreen({
                       {job.customer.phone || 'Phone unavailable'}
                     </Text>
                   </View>
-                  {job.customer.phone ? (
-                    <TouchableOpacity
-                      style={styles.callButton}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Call ${job.customer.name || 'customer'}`}
-                      onPress={() => {
-                        if (job.customer?.phone) {
-                          Linking.openURL(`tel:${job.customer.phone}`).catch(() => {});
-                        }
-                      }}>
-                      <AppIcon name="phone" size={15} color="#FFFFFF" strokeWidth={2.5} />
-                      <Text style={styles.callButtonText}>Call</Text>
-                    </TouchableOpacity>
-                  ) : null}
+                  <TouchableOpacity
+                    style={[
+                      styles.callButton,
+                      !job.customer.phone && styles.btnDisabled,
+                    ]}
+                    disabled={!job.customer.phone}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Call ${job.customer.name || 'customer'}`}
+                    onPress={() => {
+                      const rawPhone = job.customer?.phone?.trim();
+                      if (rawPhone) {
+                        const dialPhone = rawPhone.replace(/[^\d+]/g, '');
+                        Linking.openURL(`tel:${dialPhone}`).catch(() => {});
+                      }
+                    }}>
+                    <AppIcon name="phone" size={15} color="#FFFFFF" strokeWidth={2.5} />
+                    <Text style={styles.callButtonText}>Call Customer</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
             ) : null}

@@ -117,6 +117,11 @@ def releaseKeyPassword = getSetting("BW_RELEASE_KEY_PASSWORD")
 def releaseSigningReady = [releaseStoreFileRaw, releaseStorePassword, releaseKeyAlias, releaseKeyPassword].every { it?.trim() } && releaseStoreFileObj?.isFile()
 def firebaseMarker = rootProject.file("../config/firebase/.staged-environment")
 def stagedFirebaseEnvironment = firebaseMarker.isFile() ? firebaseMarker.text.trim() : ""
+def googleWebClientId = (getSetting("BW_GOOGLE_WEB_CLIENT_ID") ?: getSetting("EXPO_PUBLIC_BW_GOOGLE_WEB_CLIENT_ID"))?.trim()
+def isReleaseTaskRequested = gradle.startParameter.taskNames.any { it.toLowerCase().contains("release") }
+if (isReleaseTaskRequested && !googleWebClientId) {
+    throw new GradleException("BW_GOOGLE_WEB_CLIENT_ID is missing. Set BW_GOOGLE_WEB_CLIENT_ID in mobile/.env, gradle.properties, or environment variables before building a release APK/AAB.")
+}
 
 def versionPropsFile = file('version.properties')
 def versionProps = new Properties()

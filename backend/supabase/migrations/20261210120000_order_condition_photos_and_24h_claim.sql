@@ -147,7 +147,7 @@ BEGIN
     AND da.driver_id = v_driver.id
     AND da.assignment_type = 'pickup'::public.assignment_type
     AND da.status = 'arrived'::public.assignment_status
-  ORDER BY da.updated_at DESC NULLS LAST, da.created_at DESC
+  ORDER BY da.accepted_at DESC NULLS LAST, da.assigned_at DESC
   LIMIT 1
   FOR UPDATE;
 
@@ -448,7 +448,7 @@ BEGIN
       AND da.driver_id = v_driver.id
       AND da.assignment_type = 'delivery'::public.assignment_type
       AND da.status = 'arrived'::public.assignment_status
-    ORDER BY da.updated_at DESC NULLS LAST, da.created_at DESC
+    ORDER BY da.accepted_at DESC NULLS LAST, da.assigned_at DESC
     LIMIT 1
     FOR UPDATE;
 

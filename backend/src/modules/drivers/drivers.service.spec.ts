@@ -385,7 +385,7 @@ describe('Driver dashboard assignment isolation', () => {
 
     it('blocks bulkFacilityDropoff while any pickup stop is still pending', async () => {
       const f = fixture({
-        drivers: [{ id: 'driver-own', is_active: true }],
+        drivers: [{ id: 'driver-own', is_active: true, is_available: false }],
         driver_assignments: [[
           { id: 'asg-1', order_id: 'ord-1', driver_id: 'driver-own', assignment_type: 'pickup', status: 'arrived' },
           { id: 'asg-2', order_id: 'ord-2', driver_id: 'driver-own', assignment_type: 'pickup', status: 'accepted' },
@@ -482,7 +482,7 @@ describe('Driver dashboard assignment isolation', () => {
     it('resolves job details by assignmentId or orderId without non-existent facility columns', async () => {
       const orderId = 'ad91560d-e93a-4f6a-936f-d4696a5ff1a4';
       const f = fixture({
-        drivers: [{ id: 'driver-own', is_active: true }],
+        drivers: [{ id: 'driver-own', is_active: true, is_available: false }],
         driver_assignments: [
           null, // first lookup by id returns null
           {
@@ -548,6 +548,151 @@ describe('Driver dashboard assignment isolation', () => {
           name: 'hythnagar',
           address: 'haythnagar',
         },
+      });
+    });
+
+    it('includes customerName and customerPhone on assigned pre-accept pickup jobs in dashboard and assignment detail', async () => {
+      const f = fixture({
+        drivers: [
+          { id: 'driver-own', is_active: true, is_available: false },
+          { id: 'driver-own', is_active: true, is_available: false },
+        ],
+        driver_assignments: [
+          [
+            {
+              id: 'assign-pre-1',
+              order_id: 'ord-pre-1',
+              driver_id: 'driver-own',
+              assignment_type: 'pickup',
+              status: 'assigned',
+              assigned_at: '2026-12-16T06:00:00Z',
+              accepted_at: null,
+              completed_at: null,
+            },
+          ],
+          [],
+          [],
+          {
+            id: 'assign-pre-1',
+            order_id: 'ord-pre-1',
+            driver_id: 'driver-own',
+            assignment_type: 'pickup',
+            status: 'assigned',
+            assigned_at: '2026-12-16T06:00:00Z',
+            accepted_at: null,
+            completed_at: null,
+          },
+        ],
+        orders: [
+          [
+            {
+              id: 'ord-pre-1',
+              order_number: 'BW-PRE-1',
+              customer_id: 'cust-1',
+              facility_id: 'fac-1',
+              current_status: 'pickup_assigned',
+              pickup_scheduled_at: '2026-12-16T07:00:00Z',
+              pickup_slot_label: 'Morning',
+              pickup_address_id: 'addr-1',
+              delivery_address_id: 'addr-1',
+            },
+          ],
+          {
+            id: 'ord-pre-1',
+            order_number: 'BW-PRE-1',
+            customer_id: 'cust-1',
+            facility_id: 'fac-1',
+            current_status: 'pickup_assigned',
+            pickup_scheduled_at: '2026-12-16T07:00:00Z',
+            pickup_slot_label: 'Morning',
+            pickup_address_id: 'addr-1',
+            delivery_address_id: 'addr-1',
+          },
+        ],
+        customer_addresses: [
+          [{ id: 'addr-1', label: 'Home', address_line1: '1 Rd', address_line2: null, city: 'Hyd', state: 'TS', postal_code: '500068' }],
+          { id: 'addr-1', label: 'Home', address_line1: '1 Rd', address_line2: null, city: 'Hyd', state: 'TS', postal_code: '500068' },
+        ],
+        facilities: [
+          [{ id: 'fac-1', name: 'hythnagar', address: 'haythnagar', latitude: null, longitude: null }],
+          { id: 'fac-1', name: 'hythnagar', address: 'haythnagar', latitude: null, longitude: null },
+        ],
+        customers: [
+          [{ id: 'cust-1', profile_id: 'prof-cust-1' }],
+          { profile_id: 'prof-cust-1' },
+        ],
+        profiles: [
+          [{ id: 'prof-cust-1', full_name: 'Asha Rao', phone: '+919686388363' }],
+          { full_name: 'Asha Rao', phone: '+919686388363' },
+        ],
+        order_items: [[]],
+      });
+
+      const dash = await f.service.dashboard('profile-own');
+      expect(dash.pickups).toHaveLength(1);
+      expect(dash.pickups[0]).toMatchObject({
+        id: 'assign-pre-1',
+        assignmentStatus: 'assigned',
+        customerName: 'Asha Rao',
+        customerPhone: '+919686388363',
+      });
+
+      const detail = await f.service.assignment('profile-own', 'assign-pre-1');
+      expect(detail).toMatchObject({
+        id: 'assign-pre-1',
+        assignmentStatus: 'assigned',
+        customerName: 'Asha Rao',
+        customerPhone: '+919686388363',
+        customer: { name: 'Asha Rao', phone: '+919686388363' },
+      });
+    });
+
+    it('includes customerName and customerPhone on availablePickups for active available drivers', async () => {
+      const f = fixture({
+        drivers: [{ id: 'driver-own', is_active: true, is_available: true, max_concurrent_jobs: 10 }],
+        driver_assignments: [
+          [], // activeResult
+          [], // todayResult
+          [], // completedResult
+          [], // activeAssignmentsRes
+        ],
+        orders: [
+          [
+            {
+              id: 'ord-open-1',
+              order_number: 'BW-OPEN-1',
+              customer_id: 'cust-open-1',
+              current_status: 'confirmed',
+              pickup_scheduled_at: '2026-12-16T08:00:00Z',
+              pickup_slot_label: 'Morning',
+              pickup_address_id: 'addr-open-1',
+              delivery_address_id: 'addr-open-1',
+              facility_id: 'fac-1',
+            },
+          ],
+          [], // deliveryOrdersRes
+        ],
+        customer_addresses: [
+          [{ id: 'addr-open-1', label: 'Home', address_line1: '22 Rd', address_line2: null, city: 'Hyd', state: 'TS', postal_code: '500068' }],
+        ],
+        facilities: [
+          [{ id: 'fac-1', name: 'hythnagar', address: 'haythnagar', latitude: null, longitude: null }],
+        ],
+        customers: [
+          [{ id: 'cust-open-1', profile_id: 'prof-open-1' }],
+        ],
+        profiles: [
+          [{ id: 'prof-open-1', full_name: 'Ravi Kumar', phone: '+919876501234' }],
+        ],
+      });
+
+      const dash = await f.service.dashboard('profile-own');
+      expect(dash.availablePickups).toHaveLength(1);
+      expect(dash.availablePickups[0]).toMatchObject({
+        orderId: 'ord-open-1',
+        orderNumber: 'BW-OPEN-1',
+        customerName: 'Ravi Kumar',
+        customerPhone: '+919876501234',
       });
     });
   });

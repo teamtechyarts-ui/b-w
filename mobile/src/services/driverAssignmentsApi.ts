@@ -31,6 +31,9 @@ export type DriverJob = {
     latitude: number | null;
     longitude: number | null;
   } | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  customer?: { name: string | null; phone: string | null } | null;
 };
 
 export type DriverJobDetail = DriverJob & {

@@ -85,6 +85,50 @@ export class DriversService {
     return data;
   }
 
+  private async loadCustomerContacts(
+    orders: Array<{ customer_id?: string | null }>,
+  ): Promise<Map<string, { name: string | null; phone: string | null }>> {
+    const customerIds = [
+      ...new Set(orders.map((order) => order.customer_id).filter(Boolean)),
+    ] as string[];
+    const contactMap = new Map<
+      string,
+      { name: string | null; phone: string | null }
+    >();
+    if (customerIds.length === 0) return contactMap;
+
+    try {
+      const { data: customerRows } = await this.supabase.admin
+        .from("customers")
+        .select("id,profile_id")
+        .in("id", customerIds);
+      const profileIds = [
+        ...new Set(
+          (customerRows ?? []).map((c: any) => c.profile_id).filter(Boolean),
+        ),
+      ];
+      if (profileIds.length > 0) {
+        const { data: profileRows } = await this.supabase.admin
+          .from("profiles")
+          .select("id,full_name,phone")
+          .in("id", profileIds);
+        const profileMap = new Map(
+          (profileRows ?? []).map((p: any) => [p.id, p]),
+        );
+        for (const cust of customerRows ?? []) {
+          const prof = profileMap.get((cust as any).profile_id);
+          contactMap.set((cust as any).id, {
+            name: prof?.full_name ?? null,
+            phone: prof?.phone ?? null,
+          });
+        }
+      }
+    } catch {
+      // Non-blocking fallback when contact tables are unavailable
+    }
+    return contactMap;
+  }
+
   async dashboard(profileId: string) {
     const driver = await this.requireActiveDriver(profileId);
     const driverId = driver.id;
@@ -151,7 +195,7 @@ export class DriversService {
           this.supabase.admin
             .from("orders")
             .select(
-              "id,order_number,current_status,pickup_scheduled_at,pickup_slot_label,pickup_address_id,delivery_address_id,facility_id",
+              "id,order_number,customer_id,current_status,pickup_scheduled_at,pickup_slot_label,pickup_address_id,delivery_address_id,facility_id",
             )
             .in("current_status", ["confirmed", "pickup_failed"])
             .order("created_at", { ascending: false })
@@ -159,7 +203,7 @@ export class DriversService {
           this.supabase.admin
             .from("orders")
             .select(
-              "id,order_number,current_status,pickup_scheduled_at,pickup_slot_label,pickup_address_id,delivery_address_id,facility_id",
+              "id,order_number,customer_id,current_status,pickup_scheduled_at,pickup_slot_label,pickup_address_id,delivery_address_id,facility_id",
             )
             .in("current_status", ["ready_for_delivery", "delivery_failed"])
             .order("updated_at", { ascending: false })
@@ -228,39 +272,58 @@ export class DriversService {
             (openFacilitiesRes.data ?? []).map((row) => [row.id, row]),
           );
 
-          availablePickups = candidatePickups.map((order) => ({
-            id: order.id,
-            orderId: order.id,
-            orderNumber: order.order_number,
-            type: "pickup",
-            assignmentStatus: "available",
-            orderStatus: order.current_status,
-            pickupScheduledAt: order.pickup_scheduled_at,
-            pickupSlotLabel: order.pickup_slot_label,
-            address: order.pickup_address_id
-              ? openAddresses.get(order.pickup_address_id) ?? null
-              : null,
-            facility: order.facility_id
-              ? openFacilities.get(order.facility_id) ?? null
-              : null,
-          }));
+          const openContacts = await this.loadCustomerContacts([
+            ...candidatePickups,
+            ...candidateDeliveries,
+          ]);
 
-          availableDeliveries = candidateDeliveries.map((order) => ({
-            id: order.id,
-            orderId: order.id,
-            orderNumber: order.order_number,
-            type: "delivery",
-            assignmentStatus: "available",
-            orderStatus: order.current_status,
-            pickupScheduledAt: order.pickup_scheduled_at,
-            pickupSlotLabel: order.pickup_slot_label,
-            address: order.delivery_address_id
-              ? openAddresses.get(order.delivery_address_id) ?? null
-              : null,
-            facility: order.facility_id
-              ? openFacilities.get(order.facility_id) ?? null
-              : null,
-          }));
+          availablePickups = candidatePickups.map((order: any) => {
+            const contact = order.customer_id
+              ? (openContacts.get(order.customer_id) ?? null)
+              : null;
+            return {
+              id: order.id,
+              orderId: order.id,
+              orderNumber: order.order_number,
+              type: "pickup",
+              assignmentStatus: "available",
+              orderStatus: order.current_status,
+              pickupScheduledAt: order.pickup_scheduled_at,
+              pickupSlotLabel: order.pickup_slot_label,
+              address: order.pickup_address_id
+                ? openAddresses.get(order.pickup_address_id) ?? null
+                : null,
+              facility: order.facility_id
+                ? openFacilities.get(order.facility_id) ?? null
+                : null,
+              customerName: contact?.name ?? null,
+              customerPhone: contact?.phone ?? null,
+            };
+          });
+
+          availableDeliveries = candidateDeliveries.map((order: any) => {
+            const contact = order.customer_id
+              ? (openContacts.get(order.customer_id) ?? null)
+              : null;
+            return {
+              id: order.id,
+              orderId: order.id,
+              orderNumber: order.order_number,
+              type: "delivery",
+              assignmentStatus: "available",
+              orderStatus: order.current_status,
+              pickupScheduledAt: order.pickup_scheduled_at,
+              pickupSlotLabel: order.pickup_slot_label,
+              address: order.delivery_address_id
+                ? openAddresses.get(order.delivery_address_id) ?? null
+                : null,
+              facility: order.facility_id
+                ? openFacilities.get(order.facility_id) ?? null
+                : null,
+              customerName: contact?.name ?? null,
+              customerPhone: contact?.phone ?? null,
+            };
+          });
         }
       }
     }
@@ -286,7 +349,7 @@ export class DriversService {
     const { data: orders, error: ordersError } = await this.supabase.admin
       .from("orders")
       .select(
-        "id,order_number,current_status,pickup_scheduled_at,pickup_slot_label,pickup_address_id,delivery_address_id,facility_id",
+        "id,order_number,customer_id,current_status,pickup_scheduled_at,pickup_slot_label,pickup_address_id,delivery_address_id,facility_id",
       )
       .in("id", orderIds);
     if (ordersError)
@@ -328,6 +391,8 @@ export class DriversService {
     const facilities = new Map(
       (facilityResult.data ?? []).map((row) => [row.id, row]),
     );
+
+    const customerContactMap = await this.loadCustomerContacts(orders ?? []);
     const deliveryOrderIds = assignments
       .filter((a) => a.assignment_type === "delivery")
       .map((a) => a.order_id);
@@ -397,6 +462,9 @@ export class DriversService {
             ? order.pickup_address_id
             : order.delivery_address_id;
         const address = addressId ? (addresses.get(addressId) ?? null) : null;
+        const contact = (order as any).customer_id
+          ? (customerContactMap.get((order as any).customer_id) ?? null)
+          : null;
         return {
           id: assignment.id,
           orderId: order.id,
@@ -414,6 +482,8 @@ export class DriversService {
           facility: order.facility_id
             ? (facilities.get(order.facility_id) ?? null)
             : null,
+          customerName: contact?.name ?? null,
+          customerPhone: contact?.phone ?? null,
         };
       })
       .filter((job): job is NonNullable<typeof job> => job !== null)
@@ -1125,6 +1195,8 @@ export class DriversService {
       pickupSlotLabel: order.pickup_slot_label,
       address: addressResult.data,
       facility: facilityResult.data ?? null,
+      customerName: customer?.name ?? null,
+      customerPhone: customer?.phone ?? null,
       customer,
       items: itemsResult.data ?? [],
       conditionPhotos,

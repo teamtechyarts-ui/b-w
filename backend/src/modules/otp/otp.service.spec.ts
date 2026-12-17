@@ -68,7 +68,9 @@ describe('OtpService', () => {
     const {service, rpc} = createService();
 
     await expect(
-      service.verify('driver-profile', 'order-1', 'pickup', '123456'),
+      service.verify('driver-profile', 'order-1', 'pickup', '123456', [
+        'order-1/driver/00000000-0000-4000-8000-000000000001.jpg',
+      ]),
     ).resolves.toMatchObject({verified: true, orderStatus: 'picked_up'});
 
     expect(rpc).toHaveBeenCalledWith(

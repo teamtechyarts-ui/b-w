@@ -3,6 +3,8 @@ import {
   ActivityIndicator,
   AppState,
   AppStateStatus,
+  Linking,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -52,6 +54,17 @@ const actionLabel = (job: DriverJob) =>
     : job.assignmentStatus === 'en_route'
     ? 'Navigate'
     : 'Continue handoff';
+
+function dialCustomerPhone(rawPhone?: string | null) {
+  const dialPhone = (rawPhone ?? '').replace(/[^\d+]/g, '');
+  if (!dialPhone) return;
+  const telUrl = `tel:${dialPhone}`;
+  Linking.openURL(telUrl).catch(() => {
+    if (Platform.OS === 'web' && (globalThis as any)?.window?.location) {
+      (globalThis as any).window.location.href = telUrl;
+    }
+  });
+}
 
 function AvailableJobQueue({
   title,
@@ -108,6 +121,41 @@ function AvailableJobQueue({
                   {job.pickupSlotLabel ?? ''}
                 </Text>
               ) : null}
+              {(() => {
+                const contactName = job.customerName ?? job.customer?.name ?? null;
+                const contactPhone = job.customerPhone ?? job.customer?.phone ?? null;
+                const dialPhone = contactPhone ? contactPhone.replace(/[^\d+]/g, '') : '';
+                return (
+                  <View style={styles.customerContactRow}>
+                    <View style={{flex: 1}}>
+                      <Text style={styles.meta}>
+                        Customer: {contactName || 'Customer'}
+                      </Text>
+                      {dialPhone ? (
+                        <TouchableOpacity
+                          accessibilityRole="link"
+                          accessibilityLabel={`Call ${contactName || 'customer'} at ${contactPhone}`}
+                          onPress={() => dialCustomerPhone(contactPhone)}>
+                          <Text style={styles.customerPhoneLink}>{contactPhone}</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <Text style={styles.customerPhoneText}>Phone unavailable</Text>
+                      )}
+                    </View>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Call ${contactName || 'customer'}`}
+                      disabled={!dialPhone}
+                      style={[
+                        styles.callCustomerButton,
+                        !dialPhone && styles.callCustomerButtonDisabled,
+                      ]}
+                      onPress={() => dialCustomerPhone(contactPhone)}>
+                      <Text style={styles.callCustomerText}>Call</Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })()}
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel={`Accept ${type} for order ${job.orderNumber}`}
@@ -197,6 +245,41 @@ function JobQueue({
             <Text style={styles.meta}>
               Assigned {new Date(job.assignedAt).toLocaleString()}
             </Text>
+            {(() => {
+              const contactName = job.customerName ?? job.customer?.name ?? null;
+              const contactPhone = job.customerPhone ?? job.customer?.phone ?? null;
+              const dialPhone = contactPhone ? contactPhone.replace(/[^\d+]/g, '') : '';
+              return (
+                <View style={styles.customerContactRow}>
+                  <View style={{flex: 1}}>
+                    <Text style={styles.meta}>
+                      Customer: {contactName || 'Customer'}
+                    </Text>
+                    {dialPhone ? (
+                      <TouchableOpacity
+                        accessibilityRole="link"
+                        accessibilityLabel={`Call ${contactName || 'customer'} at ${contactPhone}`}
+                        onPress={() => dialCustomerPhone(contactPhone)}>
+                        <Text style={styles.customerPhoneLink}>{contactPhone}</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={styles.customerPhoneText}>Phone unavailable</Text>
+                    )}
+                  </View>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Call ${contactName || 'customer'}`}
+                    disabled={!dialPhone}
+                    style={[
+                      styles.callCustomerButton,
+                      !dialPhone && styles.callCustomerButtonDisabled,
+                    ]}
+                    onPress={() => dialCustomerPhone(contactPhone)}>
+                    <Text style={styles.callCustomerText}>Call Customer</Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })()}
             <TouchableOpacity
               accessibilityRole="button"
               style={styles.primaryButton}
@@ -1022,6 +1105,45 @@ const styles = StyleSheet.create({
   },
   meta: {
     color: '#6D685F',
+  },
+  customerContactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: '#F7F5F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  customerPhoneText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1F2937',
+    marginTop: 2,
+  },
+  customerPhoneLink: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#1E7866',
+    textDecorationLine: 'underline',
+    marginTop: 2,
+  },
+  callCustomerButton: {
+    backgroundColor: '#1E7866',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  callCustomerButtonDisabled: {
+    opacity: 0.45,
+  },
+  callCustomerText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
   },
   primaryButton: {
     minHeight: 46,
