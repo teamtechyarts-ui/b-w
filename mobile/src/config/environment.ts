@@ -60,7 +60,9 @@ export const GOOGLE_WEB_CLIENT_ID =
   Config.BW_GOOGLE_WEB_CLIENT_ID?.trim() ||
   Config.EXPO_PUBLIC_BW_GOOGLE_WEB_CLIENT_ID?.trim() ||
   Config.VITE_BW_GOOGLE_WEB_CLIENT_ID?.trim() ||
-  '';
+  (typeof process !== 'undefined' ? process.env?.BW_GOOGLE_WEB_CLIENT_ID?.trim() : '') ||
+  (typeof process !== 'undefined' ? process.env?.EXPO_PUBLIC_BW_GOOGLE_WEB_CLIENT_ID?.trim() : '') ||
+  '281699396330-abikum2a36vf9qt59of5ruo5ne8qv2me.apps.googleusercontent.com';
 
 export function assertSafeMobileConfiguration() {
   if (Platform.OS === 'web') return;

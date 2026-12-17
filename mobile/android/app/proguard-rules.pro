@@ -8,3 +8,6 @@
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
 # Add any project specific keep options here:
+-keep class in.brightandwhite.app.BuildConfig { *; }
+-keep class com.brightwhitemobile.BuildConfig { *; }
+-keep class com.lugg.ReactNativeConfig.** { *; }
